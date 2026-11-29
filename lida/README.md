@@ -54,6 +54,16 @@
 | `scripts/remote/drive_mac_prep.sh`、`fetch_paper_result.sh` | 🍎 | 在 Mac 上做前處理、上傳到伺服器、把結果下載回來 |
 | `scripts/run_hf_asset.sh <序列> <影片> <名稱>` | 🍎 | 現成骨架模型：從匯入影片一路做到骨架動畫 GLB 和對照影片 |
 | `tests/paper_overview_video.py` | 🍎 🐧 | 把多隻動物的對照影片疊成一支總覽 |
+| `scripts/densify_skeleton.py`、`scripts/prep_00b_unirig_dense_mac.sh` | 🍎 🐧 / 🍎 | 加密 UniRig 的骨架（`--mode uniform` 全身均勻加關節），再讓 UniRig 重算蒙皮權重（見第 12 節） |
+| `scripts/run_animamimic.py --merge_at --merge_to` | 🍎 🐧 | 最佳化到一半把動得最少的關節併進父關節（`animamimic/merge.py`，見第 12 節） |
+| `scripts/real/prep_real_camel.py`、`run_real_camel_mac.sh` | 🍎 | 真實影片：ActionMesh 的 DAVIS 駱駝（第 0 幀建模 → UniRig → 追蹤 → 深度 → 四面體） |
+| `scripts/stage2_peer_fem.py`、`prep_07b_tetmesh_peer.py` | 🍎 🐧 | 用上層 `src/animimic/fem.py` 跑 Stage 2，和我們的 FEM 對照 |
+| `scripts/prep_05b_alltracker_anchors.py` | 🍎 | 從中間幀開始追的追蹤點（第 0 幀被擋住的腳） |
+| `tests/actionmesh_to_npz.py`、`real_camel_am_vs_ours.py`、`stack_compare_rows.py` | 🍎 🐧 | ActionMesh 結果轉成我們的格式；多個結果並排的對照影片 |
+| `tests/rescore_same_model.py`、`paper_lpips_protocol.py` | 🍎 🐧 | 同一個 LPIPS 模型重算所有結果；用論文網頁影片回推論文的 LPIPS 設定 |
+| `tests/joint_motion.py`、`merge_curve.py` | 🍎 🐧 | 每個關節轉了多少；直接合併關節時表面移動多少 |
+| `tests/leg_crossing.py`、`mesh_turntable.py`、`e_identifiability.py` | 🍎 🐧 | 腳為什麼交叉；rest mesh 轉一圈；楊氏模數能不能被觀測 |
+| `tests/metrics_table_png.py` | 🍎 | 駱駝的分數表畫成圖（↑↓ 和每欄最好的標綠） |
 
 `.sh` 腳本中開頭是 `#!/bin/zsh` 的（`run_paper_video.sh`、`finish_paper_video.sh`、`run_hf_asset.sh`、`remote/drive_mac_prep.sh`、`remote/fetch_paper_result.sh`）是給 Mac 用的；在 Linux 上要先裝 zsh。
 
@@ -358,6 +368,33 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
 | 去拉扯 | Stage 2 | 另外加 `arap_refine.py` | 去得比 Stage 2 多，只要幾十秒 |
 
 論文沒公開 loss 權重、迭代數、Eq. 9 的門檻、Eq. 8 的深度正規化、楊氏模數初值等，這裡都是自己假設的，結果會受影響。完整清單見 [docs/TECHNICAL_NOTES.md](docs/TECHNICAL_NOTES.md#values-the-paper-does-not-publish)。
+
+## 12. 11/26 會議之後新增的實驗
+
+這一節的結果影片和圖片不在 repo 裡（理由同第 4 節），數字都是在輸入視角量的；拉扯 p99 是最糟 1% 的邊長變化。↑ 越高越好，↓ 越低越好。
+
+**楊氏模數 E 為什麼幾乎沒影響**（[docs/E_為什麼沒影響.md](docs/E_為什麼沒影響.md)，`tests/e_identifiability.py`）：Stage 2 只由位移驅動、沒有重力，所以 E 的絕對值觀測不到，只有 E / 密度有意義；我們的設定是準靜態，E 在 1e3～1e6 之間結果相同。
+
+**真實影片：ActionMesh 的 DAVIS 駱駝**（`scripts/real/`）：第 0 幀用 Hunyuan3D-2 建模 → UniRig → 追蹤 → 深度 → Stage 1 → ARAP。ActionMesh 用同一個 mesh、貼圖、相機跑 video + 3D 模式（`tests/actionmesh_to_npz.py` 轉回我們的座標）。
+
+**更密的 rig，再合併**（`scripts/densify_skeleton.py --mode uniform`、`scripts/run_animamimic.py --merge_at 1500 --merge_to N`）：UniRig 沒有控制關節數的參數，所以先讓 UniRig 預測骨架，自己把全身均勻補到 109 個關節，再讓 UniRig 的蒙皮模型重算權重；擬合到一半，把移動最少的關節併進父關節（凍結成單位矩陣 = 把頂點和子關節交給父關節，`animamimic/merge.py`）。
+
+| rig | SSIM ↑ | LPIPS alex ↓ | LPIPS vgg ↓ | 輪廓 IoU ↑ | 拉扯 p99 ↓ | 抖動 ↓ |
+| --- | --- | --- | --- | --- | --- | --- |
+| UniRig 原本 43 + ARAP | 0.870 | 0.116 | 0.108 | 0.835 | 8.3% | 0.44% |
+| 均勻 109 + ARAP | 0.883 | 0.093 | 0.092 | 0.886 | 9.8% | 0.50% |
+| 109 → 合併到 65 + ARAP | 0.882 | 0.094 | 0.093 | 0.885 | 9.8% | 0.52% |
+| 109 → 合併到 43 + ARAP | 0.879 | 0.099 | 0.096 | 0.874 | 9.8% | 0.46% |
+| ActionMesh | 0.850 | 0.108 | 0.110 | 0.858 | 57.9% | 0.18% |
+
+- 關節加密後三項畫面指標都進步，拉扯只多一點。
+- 合併掉 44 個關節（到 65 個）幾乎不掉分。
+- 同樣 43 個關節，從密的合併下來比 UniRig 直接給的好（IoU 0.874 vs 0.835），所以關節放在哪裡比數量重要。
+- 和 ActionMesh 比：輸入視角四項都贏，而且有 rig；抖動和被擋住那一側的腿 ActionMesh 比較好。只測了這一段駱駝。
+
+**腳為什麼會交叉**（`tests/leg_crossing.py`）：遠側的腿抬起來時沿著視線方向往內擺，輸入視角看不到這個方向，所以沒有任何 loss 約束它；第 0 幀兩條腿重疊處的追蹤點有些掛到錯的腿上，讓遠側的腿收到互相矛盾的拉力。VGGT 的深度方向是對的，不是原因。可能的修法（還沒做）：腿部關節只能前後擺、丟掉重疊處的追蹤點、腿與腿的碰撞項。
+
+**LPIPS 的設定**（`tests/rescore_same_model.py`、`tests/paper_lpips_protocol.py`）：我們用 `lpips` 套件的 AlexNet，影像轉成 [-1, 1]、整張畫面。上表每一列都在同一個 process、用同一份權重重算過，數字完全一致。論文沒有寫骨幹、解析度和遮罩；用專案頁 8 段論文結果回推，SSIM 對得上（0.935 vs 0.932），LPIPS 用 AlexNet 是 0.052、VGG 是 0.062，都對不上 Table 1 的 0.0849，所以無法確認論文用哪一個。之後兩種都報。
 
 ## 授權與致謝
 

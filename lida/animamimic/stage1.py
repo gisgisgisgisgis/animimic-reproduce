@@ -6,6 +6,7 @@ import torch
 from .losses import (
     depth_loss, mean_depth_loss, normalize_depth_targets, point_positions, pose_regularization, smooth_loss, track_loss,
 )
+from .merge import greedy_merge
 from .render import build_renderer
 from .rig import IDENTITY_6D, forward_kinematics, identity_pose, linear_blend_skinning
 from .sequence import Sequence
@@ -31,6 +32,14 @@ class Stage1Config:
     # Not in the paper: keep every mesh edge near its rest length (squared relative change). Stops leaf
     # joints that few tracks constrain (snout tip, ear tips, paws) from twisting the surface around them.
     w_rigid: float = 0.0
+    # Not in the paper (advisor, 2026-11-26): start from a dense rig and merge joints during the fit. At iteration
+    # merge_at (-1 = off) the joints whose merge moves the surface least are merged one at a time (animamimic/
+    # merge.py) until merge_to joints are left or the next merge would move the surface by merge_tol or more
+    # (normalized units; 0 = no tolerance limit). A merged joint is held at the identity from then on, which is
+    # exactly the same as giving its vertices and children to its parent.
+    merge_at: int = -1
+    merge_to: int = 0
+    merge_tol: float = 0.0
 
 
 def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_every=100, log=print):
@@ -56,9 +65,18 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
     t.requires_grad_(True)
     opt = torch.optim.Adam([r6d, t], lr=cfg.lr)
     non_root = torch.tensor([j for j, p in enumerate(rig.parents) if p >= 0], device=device, dtype=torch.long)
+    frozen = torch.zeros(rig.num_joints, dtype=torch.bool, device=device)
+    merge_order, merge_drift = [], None
 
     history = []
     for it in range(cfg.iters):
+        if it == cfg.merge_at:
+            frozen, merge_order, merge_drift = greedy_merge(
+                rig, mesh.verts, r6d.detach(), t.detach(), frozen, cfg.merge_tol if cfg.merge_tol > 0 else float("inf"),
+                keep_at_least=max(cfg.merge_to, 1), log=log)
+            with torch.no_grad():
+                r6d[:, frozen] = identity
+                t[:, frozen] = 0.0
         A_r, A_t = forward_kinematics(rig, r6d, t)
         verts = linear_blend_skinning(rig, mesh.verts, A_r, A_t)
 
@@ -89,6 +107,10 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
         opt.zero_grad()
         loss.backward()
         opt.step()
+        if merge_order:
+            with torch.no_grad():  # merged joints stay at the identity
+                r6d[:, frozen] = identity
+                t[:, frozen] = 0.0
 
         if it % log_every == 0 or it == cfg.iters - 1:
             row = {"iter": it, "loss": float(loss), **{k: float(v) for k, v in terms.items()}}
@@ -101,4 +123,5 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
     return {
         "r6d": r6d.detach(), "t": t.detach(), "A_r": A_r, "A_t": A_t,
         "verts": verts, "history": history, "config": asdict(cfg),
+        "frozen": frozen.cpu(), "merge_order": [(int(j), c) for j, c in merge_order], "merge_drift": merge_drift,
     }

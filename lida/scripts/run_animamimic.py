@@ -52,6 +52,10 @@ def main():
                     help="rasterizer edge softness for L_rgb/L_mask; 1e-4 blurs edges by ~4 px at 256 px")
     ap.add_argument("--w_rigid", type=float, default=Stage1Config.w_rigid,
                     help="edge-length rigidity weight; 0 = off (the paper has no such term)")
+    ap.add_argument("--merge_at", type=int, default=-1, help="iteration at which to merge joints into their parents; -1 = off")
+    ap.add_argument("--merge_to", type=int, default=0, help="merge until this many joints are left")
+    ap.add_argument("--merge_tol", type=float, default=0.0,
+                    help="stop merging when the next merge would move the surface this far (normalized units); 0 = no limit")
     args = ap.parse_args()
 
     torch.manual_seed(0)
@@ -75,11 +79,14 @@ def main():
         res1 = {"A_r": A_r, "A_t": A_t, "verts": torch.from_numpy(data["verts"]).to(device)}
     else:
         cfg1 = Stage1Config(iters=args.iters, batch_frames=args.batch_frames, depth_norm=args.depth_norm, w_depth=args.w_depth, depth_mode=args.depth_mode,
-                            w_reg=args.w_reg, trans_max=args.trans_max, sigma=args.sigma, w_rigid=args.w_rigid)
+                            w_reg=args.w_reg, trans_max=args.trans_max, sigma=args.sigma, w_rigid=args.w_rigid,
+                            merge_at=args.merge_at, merge_to=args.merge_to, merge_tol=args.merge_tol)
         res1 = run_stage1(seq, cfg1, device, args.backend)
-        np.savez(out / "stage1.npz", r6d=res1["r6d"].cpu().numpy(), t=res1["t"].cpu().numpy(), verts=res1["verts"].cpu().numpy())
-        json.dump({"history": res1["history"], "config": res1["config"], "skin_smooth": args.skin_smooth},
-                  open(out / "stage1.json", "w"), indent=2)
+        np.savez(out / "stage1.npz", r6d=res1["r6d"].cpu().numpy(), t=res1["t"].cpu().numpy(), verts=res1["verts"].cpu().numpy(),
+                 frozen=res1["frozen"].numpy())
+        json.dump({"history": res1["history"], "config": res1["config"], "skin_smooth": args.skin_smooth,
+                   "joints_left": int((~res1["frozen"]).sum()), "merge_order": res1["merge_order"],
+                   "merge_drift": res1["merge_drift"]}, open(out / "stage1.json", "w"), indent=2)
         save_preview(seq, res1["verts"], device, args.backend, out / "stage1_vs_video.mp4", args.sigma)
 
     if args.stage2:

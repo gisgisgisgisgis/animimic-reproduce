@@ -48,12 +48,17 @@ def main():
     ap.add_argument("--faces", type=int, default=40000, help="decimate to this many faces")
     ap.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cuda")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mask", default=None, help="frame-0 mask PNG to use instead of the white-background threshold "
+                                                  "(e.g. a real video's segmentation)")
     args = ap.parse_args()
 
     seq = Path(args.seq)
     seq.mkdir(parents=True, exist_ok=True)
     frame = next(iter(imageio.get_reader(args.video).iter_data()))[..., :3]
-    mask = white_background_mask(frame)
+    if args.mask:
+        mask = np.asarray(Image.open(args.mask).convert("L").resize((frame.shape[1], frame.shape[0]))) > 127
+    else:
+        mask = white_background_mask(frame)
     imageio.imwrite(seq / "frame0.png", frame)
     imageio.imwrite(seq / "frame0_mask.png", (mask * 255).astype(np.uint8))
 
