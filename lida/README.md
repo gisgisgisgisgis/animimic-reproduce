@@ -1,6 +1,6 @@
 # lida/：AnimaMimic（AniMimic）重現，論文影片路線
 
-> 這個資料夾是 Lida 的獨立實作，和上層的 `src/animimic` 是兩套程式，互不相依，也不會改動上層的任何檔案。**所有指令都在 `lida/` 裡執行。** 兩套實作各自怎麼做，見 [COMPARISON.md](COMPARISON.md)。
+> 這個資料夾是另一套獨立實作，和上層的 `src/animimic` 是兩套程式，互不相依，也不會改動上層的任何檔案。**所有指令都在 `lida/` 裡執行。** 兩套實作各自怎麼做，見 [COMPARISON.md](COMPARISON.md)。
 
 獨立重寫 *AniMimic: Imitating 3D Animation from Video Priors*（CVPR 2026，arXiv 2512.14133，arXiv 版標題是 AnimaMimic）。作者沒有公開程式碼，這裡的程式全部依照論文重寫。
 
@@ -23,7 +23,7 @@
 | 藍龍 | 0.824 | 0.871 | 14.4% → 7.2% |
 | 老鷹 | 0.760 | 0.858 | 13.7% → 6.6% |
 
-論文網頁上的 8 段影片全部跑完了，8 段的數字在[第 4 節](#4-結果)。結果影片和圖片含有論文影片的畫面，所以不放在這個公開的 repo 裡；需要的話請找 Lida。
+論文網頁上的 8 段影片全部跑完了，8 段的數字在[第 4 節](#4-結果)。論文影片的結果影片和圖片含有論文影片的畫面，所以不放在這個公開的 repo 裡；真實影片（駱駝）的結果影片和圖片在 [results/real_camel/](results/real_camel/)。
 
 ## 文件導覽
 
@@ -33,6 +33,7 @@
 | [COMPARISON.md](COMPARISON.md) | 和上層 `src/animimic` 的對照：兩邊各自怎麼做、可以互相借用什麼 |
 | [docs/UNDERSTANDING.md](docs/UNDERSTANDING.md) | 怎麼理解這個專案：論文在做什麼、每一步為什麼這樣做、數字怎麼看 |
 | [docs/TECHNICAL_NOTES.md](docs/TECHNICAL_NOTES.md) | 英文技術筆記：每個腳本和參數的細節 |
+| [results/real_camel/](results/real_camel/) | 真實影片（駱駝）的結果影片和圖片：和 ActionMesh 並排、分數表、rig 密度、腳交叉分析 |
 | `docs/3d_basics_tutorial.html` | 互動教材：mesh、UV、骨架、LBS、ARAP、可微分渲染（下載後用瀏覽器開） |
 
 ## 腳本一覽
@@ -371,7 +372,7 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
 
 ## 12. 11/26 會議之後新增的實驗
 
-這一節的結果影片和圖片不在 repo 裡（理由同第 4 節），數字都是在輸入視角量的；拉扯 p99 是最糟 1% 的邊長變化。↑ 越高越好，↓ 越低越好。
+駱駝的結果影片和圖片在 [results/real_camel/](results/real_camel/)。數字都是在輸入視角量的；拉扯 p99 是最糟 1% 的邊長變化。↑ 越高越好，↓ 越低越好。
 
 **楊氏模數 E 為什麼幾乎沒影響**（[docs/E_為什麼沒影響.md](docs/E_為什麼沒影響.md)，`tests/e_identifiability.py`）：Stage 2 只由位移驅動、沒有重力，所以 E 的絕對值觀測不到，只有 E / 密度有意義；我們的設定是準靜態，E 在 1e3～1e6 之間結果相同。
 
