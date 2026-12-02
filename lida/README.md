@@ -60,6 +60,7 @@
 | `scripts/run_animamimic.py --leg_hinge` | 🍎 🐧 | 腿的關節只能前後擺（`animamimic/legs.py`，論文沒有；見第 12 節） |
 | `scripts/remote/trellis2_frame0_shape.py`、`trellis2_clean_mesh.py` | 🐧 | 第 0 幀 → 形狀，改用 TRELLIS.2（要自己先裝好 TRELLIS.2；影像編碼器 DINOv3 要先在 Hugging Face 同意授權） |
 | `scripts/real/watertight_from_voxels.py`、`trellis2_shape_to_seq.py` | 🍎 🐧 / 🍎 | 把有破洞和內層的 mesh 修成單一封閉表面；轉成 `prep_09b` 要的朝向和面數 |
+| `scripts/real/blender_camel_rig.py`、`finish_blender_rig.sh` | 🍎 | 用 Blender 照駱駝解剖建 39 關節的骨架（取代 UniRig 和加密／合併）；Stage 1 之後的 ARAP 和評分 |
 | `scripts/real/prep_real_camel.py`、`run_real_camel_mac.sh` | 🍎 | 真實影片：ActionMesh 的 DAVIS 駱駝（第 0 幀建模 → UniRig → 追蹤 → 深度 → 四面體） |
 | `scripts/stage2_peer_fem.py`、`prep_07b_tetmesh_peer.py` | 🍎 🐧 | 用上層 `src/animimic/fem.py` 跑 Stage 2，和我們的 FEM 對照 |
 | `scripts/prep_05b_alltracker_anchors.py` | 🍎 | 從中間幀開始追的追蹤點（第 0 幀被擋住的腳） |
@@ -424,12 +425,18 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
 | Hunyuan3D-2，109 → 43 | 0.879 | 0.099 | 0.096 | 0.874 | 9.8% | 0.46% | 9/16 | 5.2% |
 | Hunyuan3D-2，109 → 43，腿只前後擺 | 0.876 | 0.103 | 0.098 | 0.865 | 9.9% | 0.46% | 3/16 | 3.3% |
 | TRELLIS.2，93 → 43 | 0.893 | 0.092 | 0.087 | 0.902 | 10.4% | 0.42% | 0/16 | 5.5% |
+| TRELLIS.2，Blender 手綁 39 | 0.897 | 0.089 | 0.084 | 0.909 | 10.3% | 0.45% | 0/16 | 5.3% |
 | TRELLIS.2，95 → 43，骨架偏 1.6%（舊） | 0.893 | 0.091 | 0.086 | 0.904 | 10.7% | 0.43% | 0/16 | 5.8% |
 | TRELLIS.2，95 → 43，骨架偏 1.6%（舊），腿只前後擺 | 0.890 | 0.095 | 0.089 | 0.895 | 10.5% | 0.39% | 0/16 | 2.5% |
 
 側歪（`tests/leg_tilt.py`）：每條腿的腳相對腿根，沿身體左右軸離開靜止姿勢的最大量（模型大小的 %），四條腿平均。
 
 - **前腿交叉 0/16 只表示同一對腿沒有互換位置。** TRELLIS.2 沒有限制時腿仍然會側歪，和 Hunyuan3D-2 的 109 → 43 差不多；從 +90° 看，中間幾幀有一條後腿撇出去，和前腿在畫面上疊成 X（`results/real_camel/final_compare.mp4`、`trellis2_views.png`）。加「腿只前後擺」後側歪大約減半，輸入視角分數略降。
+- **Blender 手綁骨架（39 關節，`scripts/real/blender_camel_rig.py`）**：關節依駱駝解剖和這個 mesh 的截面中心放，數量不固定：身體在影片裡幾乎不彎，肋骨籠併成一整塊，沒有肚子和胸口的關節；腿有肩胛到蹄。權重是 Blender 的自動權重。mesh、相機、追蹤點、深度、貼圖、Stage 1 設定都和 93 → 43 相同，只差骨架和權重，而且沒有合併。
+  - 和 93 → 43 比：SSIM、LPIPS、IoU 略好，拉扯差不多，抖動略差（0.45% 對 0.42%），交叉都是 0/16，側歪 5.3% 對 5.5%。改善不大，每種只跑一次，不能排除是隨機差異。
+  - 各腿側歪（近後、遠後、近前、遠前）：39 關節 7.4、3.6、3.4、6.9%，93 → 43 是 7.8、4.3、4.6、5.3%：三條略好，遠前腿較差。沿身體左右軸，兩隻前腳的最小間距從 10.8% 變成 8.5%（由腿估的軸），9.5% 變成 7.0%（鏡像軸）。
+  - 沒有做：加密／合併、「腿只前後擺」。下顎和耳朵沒有關節。骨架只適用這個 mesh，換 mesh 座標要重放。
+  - 影片 `results/real_camel/blender_vs_trellis2.mp4`，骨架 `blender_rig.png`、`blender_rig.glb`，腿 `leg_depth_view_blender.png`。
 - **骨架偏移（已修）**：`densify_skeleton.py` 切長骨頭時，兩個後蹄的關節超出 mesh 底部；UniRig 蒙皮前的置中把關節也算進外框（`augment.py`），合併時只用 mesh 的外框還原（`merge.py`），整副骨架因此高了 1.6%。現在切出來的關節不能超出 mesh 的外框，`prep_00b_unirig_dense_mac.sh` 最後會用 `tests/rig_alignment_check.py` 核對。修正前後的分數最多差 0.002。Hunyuan3D-2 的均勻 109 沒有這個問題；切兩段 86 偏了 0.3%，沒有重跑。「腿只前後擺」的修正版還沒跑成，所以表中是舊骨架的數字。
 - 沿身體左右軸，TRELLIS.2 的兩隻前腳差 11.1–13.5%（Hunyuan3D-2 是 3.0–6.0%），交叉沿三種軸量都是 0/16。
 - 不能只歸因於 mesh：骨架、相機和貼圖也換了；ActionMesh 是在 Hunyuan3D-2 的 mesh 上跑的。從 +90° 看身體是斜的，尾巴貼在臀部，腿比影片略短。只有一段影片，分數都在輸入視角量。

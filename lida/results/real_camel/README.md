@@ -19,6 +19,9 @@
 | `mesh_trellis2.mp4` / `.png` | TRELLIS.2 從第 0 幀建出的 mesh（修成封閉表面後）轉一圈，畫法同 `mesh_hunyuan3d` |
 | `leg_depth_view_trellis2.png` | TRELLIS.2 修正版（沒有限制）從正面／後面看每一對腿 |
 | `rig_stages_trellis2.png` | TRELLIS.2 修正版的骨架三個階段：UniRig 21 → 均勻加密 93 → 合併 43（灰叉是被合併掉的） |
+| `blender_vs_trellis2.mp4` / `.png` | 輸入影片、TRELLIS.2 修正版 93→43、TRELLIS.2 上 Blender 手綁 39（都是 ARAP 之後）。三排是輸入視角、+90°、−45° |
+| `blender_rig.png` / `blender_rig.glb` | Blender 手綁的 39 關節：骨架和平滑後的權重；`.glb` 是 Stage 1 讀的 mesh + 骨架 + 權重（TRELLIS.2 的 mesh） |
+| `leg_depth_view_blender.png` | 從正面／後面看每一對腿：上排修正版 93→43，下排 Blender 39 |
 | `rig_count_compare.png` | UniRig 給的四副骨架：Hunyuan3D-2 43、TRELLIS.2 21、TRELLIS.2 轉正 32、TRELLIS.2 1024 轉正 22 |
 | `unirig_seed_joints.png` | UniRig 換 seed（Hunyuan3D-2 的駱駝）：關節數和三副骨架 |
 
