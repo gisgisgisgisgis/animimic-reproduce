@@ -57,6 +57,9 @@
 | `tests/paper_overview_video.py` | 🍎 🐧 | 把多隻動物的對照影片疊成一支總覽 |
 | `scripts/densify_skeleton.py`、`scripts/prep_00b_unirig_dense_mac.sh` | 🍎 🐧 / 🍎 | 加密 UniRig 的骨架（`--mode uniform` 全身均勻加關節），再讓 UniRig 重算蒙皮權重（見第 12 節） |
 | `scripts/run_animamimic.py --merge_at --merge_to` | 🍎 🐧 | 最佳化到一半把動得最少的關節併進父關節（`animamimic/merge.py`，見第 12 節） |
+| `scripts/run_animamimic.py --leg_hinge` | 🍎 🐧 | 腿的關節只能前後擺（`animamimic/legs.py`，論文沒有；見第 12 節） |
+| `scripts/remote/trellis2_frame0_shape.py`、`trellis2_clean_mesh.py` | 🐧 | 第 0 幀 → 形狀，改用 TRELLIS.2（要自己先裝好 TRELLIS.2；影像編碼器 DINOv3 要先在 Hugging Face 同意授權） |
+| `scripts/real/watertight_from_voxels.py`、`trellis2_shape_to_seq.py` | 🍎 🐧 / 🍎 | 把有破洞和內層的 mesh 修成單一封閉表面；轉成 `prep_09b` 要的朝向和面數 |
 | `scripts/real/prep_real_camel.py`、`run_real_camel_mac.sh` | 🍎 | 真實影片：ActionMesh 的 DAVIS 駱駝（第 0 幀建模 → UniRig → 追蹤 → 深度 → 四面體） |
 | `scripts/stage2_peer_fem.py`、`prep_07b_tetmesh_peer.py` | 🍎 🐧 | 用上層 `src/animimic/fem.py` 跑 Stage 2，和我們的 FEM 對照 |
 | `scripts/prep_05b_alltracker_anchors.py` | 🍎 | 從中間幀開始追的追蹤點（第 0 幀被擋住的腳） |
@@ -64,6 +67,9 @@
 | `tests/rescore_same_model.py`、`paper_lpips_protocol.py` | 🍎 🐧 | 同一個 LPIPS 模型重算所有結果；用論文網頁影片回推論文的 LPIPS 設定 |
 | `tests/joint_motion.py`、`merge_curve.py` | 🍎 🐧 | 每個關節轉了多少；直接合併關節時表面移動多少 |
 | `tests/leg_crossing.py`、`mesh_turntable.py`、`e_identifiability.py` | 🍎 🐧 | 腳為什麼交叉；rest mesh 轉一圈；楊氏模數能不能被觀測 |
+| `tests/leg_gap_axes.py` | 🍎 🐧 | 腿的左右間距和交叉，沿相機深度和身體自己的左右軸各量一次 |
+| `tests/fill_audit.py`、`rig_stages_png.py` | 🍎 | 加密出來的關節哪些有用；畫加密、合併前後的骨架 |
+| `tests/unirig_dump_bones.py`、`unirig_leg_chains.py` | 🍎 | UniRig 不同 seed 的骨架：關節數、每條腿有幾條骨鏈 |
 | `tests/metrics_table_png.py` | 🍎 | 駱駝的分數表畫成圖（↑↓ 和每欄最好的標綠） |
 
 `.sh` 腳本中開頭是 `#!/bin/zsh` 的（`run_paper_video.sh`、`finish_paper_video.sh`、`run_hf_asset.sh`、`remote/drive_mac_prep.sh`、`remote/fetch_paper_result.sh`）是給 Mac 用的；在 Linux 上要先裝 zsh。
@@ -393,7 +399,37 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
 - 同樣 43 個關節，從密的合併下來比 UniRig 直接給的好（IoU 0.874 vs 0.835），所以關節放在哪裡比數量重要。
 - 和 ActionMesh 比：輸入視角四項都贏，而且有 rig；抖動和被擋住那一側的腿 ActionMesh 比較好。只測了這一段駱駝。
 
-**腳為什麼會交叉**（`tests/leg_crossing.py`）：交叉的是兩條前腿，後腿在所有結果都沒有交叉。從正面看，遠側前腿在 16 幀裡有幾幀跑到近側前腿靠鏡頭的那一側：UniRig 43 是 16 幀、均勻 109 是 12 幀、109→65 是 11 幀、109→43 是 9 幀，ActionMesh 是 0 幀（都是 Stage 1）。原因：腿沿著視線方向擺動，輸入視角看不到這個方向，所以沒有任何 loss 約束它；而 Hunyuan3D-2 從側面照建出的 mesh，兩條前腿的腳掌左右只差模型大小的 0.7%（後腿差 12%），一點偏移就會交叉。加寬 mesh 有幫助但不夠：UniRig 43 兩條前腿的相對位置變了 17%，比後腿的間距還大。第 0 幀兩條後腿重疊處的追蹤點有些掛到錯的腿上，讓遠側後腿擬合不準（追蹤點誤差中位數 21 px，身體 0.9 px），但這不是 X 的原因。VGGT 的深度方向是對的，也不是原因。可能的修法（還沒做）：腿部關節只能前後擺、腿與腿的碰撞項。
+**腳為什麼會交叉**（`tests/leg_crossing.py`）：交叉的是兩條前腿，後腿在所有結果都沒有交叉。從正面看，遠側前腿在 16 幀裡有幾幀跑到近側前腿靠鏡頭的那一側：UniRig 43 是 16 幀、均勻 109 是 12 幀、109→65 是 11 幀、109→43 是 9 幀，ActionMesh 是 0 幀（都是 Stage 1）。原因：腿沿著視線方向擺動，輸入視角看不到這個方向，所以沒有任何 loss 約束它；而 Hunyuan3D-2 從側面照建出的 mesh，兩條前腿的腳掌左右只差模型大小的 3–6%（後腿差 12%），一點偏移就會交叉。（更正：先前寫的 0.7% 是沿相機深度量的；身體對相機是斜的，所以改沿身體的左右軸量，3.0% 是由腿估的軸、6.0% 是由鏡像對稱估的軸，`tests/leg_gap_axes.py`。交叉的幀數換軸後幾乎不變。）加寬 mesh 有幫助但不夠：UniRig 43 兩條前腿的相對位置變了 17%，比後腿的間距還大。第 0 幀兩條後腿重疊處的追蹤點有些掛到錯的腿上，讓遠側後腿擬合不準（追蹤點誤差中位數 21 px，身體 0.9 px），但這不是 X 的原因。VGGT 的深度方向是對的，也不是原因。修法：腿部關節只能前後擺（下一段）、換 mesh（再下一段）；腿與腿的碰撞項還沒做。
+
+**腿只能前後擺**（`--leg_hinge`，`animamimic/legs.py`，論文沒有）：皮有一半以上在某條腿上的關節，加上它上面沒有分岔的骨鏈，每次 optimizer 更新後把旋轉投影到「只繞身體左右軸」裡最接近的那個，平移去掉左右方向的分量。UniRig 43 有 30 個這種關節，均勻 109 有 34 個。其他設定不變，都經過 ARAP：
+
+| | SSIM ↑ | LPIPS AlexNet ↓ | LPIPS VGG ↓ | IoU ↑ | 拉扯 p99 ↓ | 抖動 ↓ | 前腿交叉 ↓ |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| UniRig 43 | 0.870 | 0.116 | 0.108 | 0.835 | 8.3% | 0.44% | 16/16 |
+| UniRig 43，腿只前後擺 | 0.865 | 0.123 | 0.112 | 0.821 | 8.3% | 0.42% | 0/16 |
+| 109 → 43 | 0.879 | 0.099 | 0.096 | 0.874 | 9.8% | 0.46% | 9/16 |
+| 109 → 43，腿只前後擺 | 0.876 | 0.103 | 0.098 | 0.865 | 9.9% | 0.46% | 3/16 |
+| ActionMesh | 0.850 | 0.108 | 0.110 | 0.858 | 57.9% | 0.18% | 0/16 |
+
+交叉的 X 消失（`results/real_camel/hinge_vs_free.mp4`、`leg_depth_view_hinge.png`）；剩下的 3/16 是沿相機深度量、兩隻腳掌貼著，沿身體左右軸量是 0–1/16。代價集中在遠側前腿：追蹤點誤差中位數 UniRig 43 從 5.8 升到 18.7 px，109 → 43 從 4.4 升到 7.3 px。遠側前腿從近側前腿後面經過時，180 個追蹤點裡有 15 個跳到近側前腿上。
+
+**第 0 幀改用 TRELLIS.2 建模**（初步結果，有一個已知缺陷，見下）：TRELLIS.2 的 512 形狀 → `watertight_from_voxels.py --mode visibility` 修成封閉表面（原始輸出有內層、約 19000 個碎片和大破洞）→ 60000 面 → 相機擬合（IoU 0.851，Hunyuan3D-2 是 0.869）→ UniRig → 均勻加密到 95 個 → 擬合中合併到 43 個，其餘設定和 109 → 43 相同，都經過 ARAP：
+
+| | SSIM ↑ | LPIPS AlexNet ↓ | LPIPS VGG ↓ | IoU ↑ | 拉扯 p99 ↓ | 抖動 ↓ | 前腿交叉 ↓ |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Hunyuan3D-2，109 → 43 | 0.879 | 0.099 | 0.096 | 0.874 | 9.8% | 0.46% | 9/16 |
+| Hunyuan3D-2，109 → 43，腿只前後擺 | 0.876 | 0.103 | 0.098 | 0.865 | 9.9% | 0.46% | 3/16 |
+| TRELLIS.2，95 → 43 | 0.893 | 0.091 | 0.086 | 0.904 | 10.7% | 0.43% | 0/16 |
+| TRELLIS.2，95 → 43，腿只前後擺 | 0.890 | 0.095 | 0.089 | 0.895 | 10.5% | 0.39% | 0/16 |
+
+- **已知缺陷（還沒修、沒重跑）**：這兩個 TRELLIS.2 結果用的加密骨架整副比 mesh 高了模型大小的 1.6%。`densify_skeleton.py` 切長骨頭時，兩個後蹄的關節超出 mesh 底部；UniRig 蒙皮前的置中把關節也算進外框（`augment.py`），合併時只用 mesh 的外框還原（`merge.py`），於是整副骨架平移。Hunyuan3D-2 的均勻 109 沒有這個問題（切兩段 86 是 0.3%）。上面的數字會在修正後更新。
+- 沿身體左右軸，TRELLIS.2 的兩隻前腳差 11.1–13.5%（Hunyuan3D-2 是 3.0–6.0%），交叉沿三種軸量都是 0/16。
+- 不能只歸因於 mesh：骨架、相機和貼圖也換了；ActionMesh 是在 Hunyuan3D-2 的 mesh 上跑的。從 +90° 看身體是斜的，尾巴貼在臀部，腿比影片略短。只有一段影片，分數都在輸入視角量。
+- **UniRig 只給這個 mesh 21 個關節**（9 個 seed 都一樣），少在蹄和頭。不是 seed、不是修補步驟（Hunyuan3D-2 經同一套修補還有 42 個）、不是表面平滑、也不是解析度（1024 版 22 個）；擺正後是 32 個，所以斜度是一部分原因，其餘不清楚（`results/real_camel/rig_count_compare.png`）。
+
+**UniRig 換 seed**（Hunyuan3D-2 的駱駝，seed 1–10）：關節數只在 39–44 之間，要不到很多關節。seed 12345（我們用的，43 個）的遠側前腿有兩條重疊的骨鏈，其他 10 個 seed 每條腿都只有一條（`results/real_camel/unirig_seed_joints.png`）。
+
+**加密出來的關節哪些有用**（`tests/fill_audit.py`，均勻 109）：合併到 43 個時留下 UniRig 原本的 20/43、切長骨頭的 18/19、身體裡補的 5/47。補的關節全部是葉子，8 個幾乎沒分到皮。看起來贏過 UniRig 43 的主因是切長骨頭，但合併代價看的是表面移動，補的關節管的皮小、天生容易被併，所以只是推測。
 
 **LPIPS 的設定**（`tests/rescore_same_model.py`、`tests/paper_lpips_protocol.py`）：我們用 `lpips` 套件的 AlexNet，影像轉成 [-1, 1]、整張畫面。上表每一列都在同一個 process、用同一份權重重算過，數字完全一致。論文沒有寫骨幹、解析度和遮罩；用專案頁 8 段論文結果回推，SSIM 對得上（0.935 vs 0.932），LPIPS 用 AlexNet 是 0.052、VGG 是 0.062，都對不上 Table 1 的 0.0849，所以無法確認論文用哪一個。之後兩種都報。
 

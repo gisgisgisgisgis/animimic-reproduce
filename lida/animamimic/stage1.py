@@ -6,6 +6,7 @@ import torch
 from .losses import (
     depth_loss, mean_depth_loss, normalize_depth_targets, point_positions, pose_regularization, smooth_loss, track_loss,
 )
+from .legs import lateral_axis, leg_joints, out_of_plane_deg, project_to_hinge, split_legs
 from .merge import greedy_merge
 from .render import build_renderer
 from .rig import IDENTITY_6D, forward_kinematics, identity_pose, linear_blend_skinning
@@ -40,6 +41,11 @@ class Stage1Config:
     merge_at: int = -1
     merge_to: int = 0
     merge_tol: float = 0.0
+    # Not in the paper: legs may only swing front-back. The joints that move the legs (animamimic/legs.py) are held
+    # to rotations about the body's lateral axis, and their translations to the sagittal plane, by projecting them
+    # after every optimizer step. leg_belly: where the legs start, as a fraction of the image height of the mesh.
+    leg_hinge: bool = False
+    leg_belly: float = 0.6
 
 
 def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_every=100, log=print):
@@ -67,6 +73,12 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
     non_root = torch.tensor([j for j, p in enumerate(rig.parents) if p >= 0], device=device, dtype=torch.long)
     frozen = torch.zeros(rig.num_joints, dtype=torch.bool, device=device)
     merge_order, merge_drift = [], None
+    hinge_joints, hinge_axis = None, None
+    if cfg.leg_hinge:
+        groups = split_legs(mesh.verts.cpu(), mesh.faces.cpu(), cam, cfg.leg_belly)
+        hinge_joints = torch.tensor(leg_joints(rig, groups), device=device, dtype=torch.long)
+        hinge_axis = torch.tensor(lateral_axis(mesh.verts.cpu(), cam, groups), device=device, dtype=r6d.dtype)
+        log(f"leg hinge: {len(hinge_joints)} joints {hinge_joints.tolist()}, lateral axis {hinge_axis.tolist()}")
 
     history = []
     for it in range(cfg.iters):
@@ -107,6 +119,8 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
         opt.zero_grad()
         loss.backward()
         opt.step()
+        if hinge_joints is not None:
+            project_to_hinge(r6d, t, hinge_joints, hinge_axis)
         if merge_order:
             with torch.no_grad():  # merged joints stay at the identity
                 r6d[:, frozen] = identity
@@ -124,4 +138,8 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
         "r6d": r6d.detach(), "t": t.detach(), "A_r": A_r, "A_t": A_t,
         "verts": verts, "history": history, "config": asdict(cfg),
         "frozen": frozen.cpu(), "merge_order": [(int(j), c) for j, c in merge_order], "merge_drift": merge_drift,
+        "hinge_joints": None if hinge_joints is None else hinge_joints.tolist(),
+        "hinge_axis": None if hinge_axis is None else hinge_axis.tolist(),
+        "hinge_max_out_of_plane_deg": None if hinge_joints is None
+        else float(out_of_plane_deg(r6d.detach()[:, hinge_joints], hinge_axis).max()),
     }

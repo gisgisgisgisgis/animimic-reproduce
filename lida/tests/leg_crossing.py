@@ -22,30 +22,12 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from animamimic.camera import Camera  # noqa: E402
 from animamimic.gltf_rig import RiggedGLB  # noqa: E402
+from animamimic.legs import split_legs  # noqa: E402
 from animamimic.losses import lift_query_points  # noqa: E402
-
-
-def leg_pieces(verts, faces, leg, size):
-    """The four largest connected pieces of the welded mesh among the `leg` vertices, as boolean vertex masks."""
-    key = np.round(verts / (size * 1e-5)).astype(np.int64)  # weld vertices that share a position (UV seams)
-    weld = np.unique(key, axis=0, return_inverse=True)[1].ravel()
-    f = faces[leg[faces].all(1)]
-    e = weld[np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])]
-    n = int(weld.max()) + 1
-    lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)[1]
-    lab = np.where(leg, lab[weld], -1)
-    ids, cnt = np.unique(lab[lab >= 0], return_counts=True)
-    order = np.argsort(-cnt)
-    if len(order) < 4 or cnt[order[3]] < 0.3 * cnt[order[0]]:
-        sys.exit(f"expected four legs below the belly line, found pieces of {sorted(cnt.tolist(), reverse=True)[:6]} "
-                 "vertices; legs that touch there merge into one piece, so try a larger --belly")
-    return [lab == ids[i] for i in order[:4]]
 
 
 def main():
@@ -65,14 +47,11 @@ def main():
     V0 = mesh.verts
     xy0, z0 = cam.project(V0)
     x, y, z = xy0[:, 0].numpy(), xy0[:, 1].numpy(), z0.numpy()
-    ymin, ymax = y.min(), y.max()
     size = float((V0.max(0).values - V0.min(0).values).max())
-    leg = y > ymin + args.belly * (ymax - ymin)
-    pieces = sorted(leg_pieces(V0.numpy(), mesh.faces.numpy(), leg, size), key=lambda s: x[s].mean())
-    groups = {}
-    for pair, two in (("back", pieces[:2]), ("front", pieces[2:])):
-        near, far = sorted(two, key=lambda s: z[s].mean())
-        groups[f"{pair}_near"], groups[f"{pair}_far"] = near, far
+    try:
+        groups = split_legs(V0, mesh.faces, cam, args.belly)
+    except ValueError as e:
+        sys.exit(str(e))
     feet = {}
     for k, sel in groups.items():
         ys = y[sel]

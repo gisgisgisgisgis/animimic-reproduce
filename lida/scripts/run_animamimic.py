@@ -56,6 +56,10 @@ def main():
     ap.add_argument("--merge_to", type=int, default=0, help="merge until this many joints are left")
     ap.add_argument("--merge_tol", type=float, default=0.0,
                     help="stop merging when the next merge would move the surface this far (normalized units); 0 = no limit")
+    ap.add_argument("--leg_hinge", action="store_true",
+                    help="not in the paper: hold the leg joints to front-back swings (animamimic/legs.py)")
+    ap.add_argument("--leg_belly", type=float, default=Stage1Config.leg_belly,
+                    help="where the legs start, as a fraction of the mesh's image height from the top")
     args = ap.parse_args()
 
     torch.manual_seed(0)
@@ -80,13 +84,16 @@ def main():
     else:
         cfg1 = Stage1Config(iters=args.iters, batch_frames=args.batch_frames, depth_norm=args.depth_norm, w_depth=args.w_depth, depth_mode=args.depth_mode,
                             w_reg=args.w_reg, trans_max=args.trans_max, sigma=args.sigma, w_rigid=args.w_rigid,
-                            merge_at=args.merge_at, merge_to=args.merge_to, merge_tol=args.merge_tol)
+                            merge_at=args.merge_at, merge_to=args.merge_to, merge_tol=args.merge_tol,
+                            leg_hinge=args.leg_hinge, leg_belly=args.leg_belly)
         res1 = run_stage1(seq, cfg1, device, args.backend)
         np.savez(out / "stage1.npz", r6d=res1["r6d"].cpu().numpy(), t=res1["t"].cpu().numpy(), verts=res1["verts"].cpu().numpy(),
                  frozen=res1["frozen"].numpy())
         json.dump({"history": res1["history"], "config": res1["config"], "skin_smooth": args.skin_smooth,
                    "joints_left": int((~res1["frozen"]).sum()), "merge_order": res1["merge_order"],
-                   "merge_drift": res1["merge_drift"]}, open(out / "stage1.json", "w"), indent=2)
+                   "merge_drift": res1["merge_drift"], "hinge_joints": res1["hinge_joints"],
+                   "hinge_axis": res1["hinge_axis"], "hinge_max_out_of_plane_deg": res1["hinge_max_out_of_plane_deg"]},
+                  open(out / "stage1.json", "w"), indent=2)
         save_preview(seq, res1["verts"], device, args.backend, out / "stage1_vs_video.mp4", args.sigma)
 
     if args.stage2:
