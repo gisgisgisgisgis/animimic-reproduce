@@ -200,7 +200,12 @@ def main():
         if not shutil.which("FloatTetwild_bin"):
             missing.append("fTetWild")
         from .video_backends import backend_name
-        entries = [("alltracker", Path("third_party/alltracker/nets/alltracker.py"))]
+        from .trackers import tracker_backend, tracker_repo
+        settings = config.get("supervision", {})
+        tracker = tracker_backend(settings)
+        tracker_file = ("cowtracker/models/cowtracker.py" if tracker == "cowtracker"
+                        else "nets/alltracker.py")
+        entries = [(tracker, tracker_repo(settings)/tracker_file)]
         if backend_name(config.get("video", {})) == "wan" and not config.get("reference_video"):
             entries.append(("Wan2.2", Path(config.get("video", {}).get(
                 "repo", "third_party/Wan2.2"))/"generate.py"))

@@ -4,7 +4,7 @@
 
 ```text
 rigged GLB → canonical image → Wan 影片
-           → SAM2 mask + AllTracker tracks + VGGT depth
+           → SAM2 mask + tracker points + VGGT depth
            → joint optimization → fTetWild → FEM material optimization
            → GLB / NPZ / MP4
 ```
@@ -287,7 +287,7 @@ MAX_JOBS=2 python scripts/bootstrap.py --video-backend wan
 python -m pip check
 ```
 
-bootstrap 會 clone 並安裝 AllTracker、SAM2、VGGT、PyTorch3D，
+bootstrap 會 clone 並安裝 CoWTracker、AllTracker、SAM2、VGGT、PyTorch3D，
 clone Wan 和 fTetWild source，並記錄 Git revision 到 `third_party/revisions.json`。
 
 PyTorch3D 需要 C++/CUDA 編譯，第一次安裝較久。
@@ -350,7 +350,11 @@ bash scripts/08_run_pipeline.sh configs/horse.yaml
 ```
 
 完整流程依序是 `prepare → render → video → supervision → joints → tetrahedralize → physics → export`。
-Supervision 使用 SAM2 取得前景遮罩、AllTracker 追蹤表面點、VGGT 估計深度。
+Supervision 使用 SAM2 取得前景遮罩、點追蹤器追蹤表面點、VGGT 估計深度。
+
+`configs/horse.yaml` 在 `supervision.tracker_backend` 選用 `cowtracker`。
+這個設定在第 0 幀起追，追蹤輸入最寬為 336 px，輸出座標會映回原本解析度。
+其他設定預設使用 `alltracker`。若已有 CoWTracker 權重，可用 `supervision.cowtracker_checkpoint` 指定本地檔案。
 Stage 1 用這些觀測擬合骨架，Stage 2 以骨架動作為邊界條件進行 FEM 材料擬合，
 最後匯出骨架動畫、物理動畫預覽和評估指標。
 
@@ -397,6 +401,7 @@ ETA 依目前階段已完成的迭代估算，不包含後續階段。較長的�
 | 模組 | 預設權重來源 | 下載方式 |
 | --- | --- | --- |
 | SAM2 | `facebook/sam2.1-hiera-large` | 首次 supervision 自動下載 |
+| CoWTracker | `facebook/cowtracker/cowtracker_model.pth` | 首次使用 CoWTracker 自動下載 |
 | AllTracker | `aharley/alltracker/alltracker.pth` | 首次 tracking 自動下載 |
 | VGGT | `facebook/VGGT-1B` | 首次 depth inference 自動下載 |
 | Wan | `Wan-AI/Wan2.2-TI2V-5B` | 手動下載，見下一節 |

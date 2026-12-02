@@ -33,7 +33,8 @@ def run(config, force_stage=None, from_stage=None, until_stage=None, *, debug_im
     from PIL import Image
     from .cli import fetch_asset
     from .glb import load_rig, rotate_rig, load_uv_material
-    from .models import sample_video, segment_frames, track_frames, estimate_depth
+    from .models import sample_video, segment_frames, estimate_depth
+    from .trackers import track_frames, tracker_backend, tracker_repo
     from .video_backends import generate_video, backend_name
     from .optimize import tensors, fit_joints
     from .render import Renderer
@@ -154,6 +155,14 @@ def run(config, force_stage=None, from_stage=None, until_stage=None, *, debug_im
     video_hash = file_hash(reference_video)
     settings = config.get("supervision", {})
     groups = settings.get("track_groups", {})
+    tracker_name = tracker_backend(settings)
+    tracker_inputs = {f"{tracker_name}_revision": repo_revision(tracker_repo(settings))}
+    tracker_code = ["models.py", "render.py"]
+    if tracker_name == "cowtracker":
+        tracker_code.extend(["trackers.py", "cowtracker_worker.py"])
+        checkpoint = settings.get("cowtracker_checkpoint")
+        if checkpoint:
+            tracker_inputs["cowtracker_checkpoint"] = file_hash(checkpoint)
 
     def supervise(out):
         frames, indices = sample_video(reference_video, out/"frames",
@@ -170,7 +179,7 @@ def run(config, force_stage=None, from_stage=None, until_stage=None, *, debug_im
                 selected = spread_samples(pixels.cpu().numpy(), parts, count)
                 ids = torch.as_tensor(selected, device=tri.device)
                 tri, beta, pixels = tri[ids], beta[ids], pixels[ids]
-        print("[supervision] AllTracker tracks", flush=True)
+        print(f"[supervision] {tracker_name} tracks", flush=True)
         tracks, visibility, confidence = track_frames(frames, pixels, settings)
         print("[supervision] VGGT depth", flush=True)
         depth_maps = estimate_depth(out/"frames", settings)
@@ -190,11 +199,11 @@ def run(config, force_stage=None, from_stage=None, until_stage=None, *, debug_im
         return ["supervision.npz"]+[str(p.relative_to(out)) for p in sorted((out/"frames").glob("*.jpg"))]
     supervised = stage("supervision", settings,
         {"video": video_hash, "mask": file_hash(rendered/"mask.npy"),
-         "alltracker_revision": repo_revision("third_party/alltracker"),
+         **tracker_inputs,
          "sam_revision": repo_revision("third_party/sam2"),
          "vggt_revision": repo_revision("third_party/vggt"),
          **({"rig": rig_hash} if groups else {})},
-        supervise, ["models.py", "render.py"] + (["track_sampling.py"] if groups else []))
+        supervise, tracker_code + (["track_sampling.py"] if groups else []))
     supervision_path = supervised/"supervision.npz"
     from .joint_review import source_fps, write_joint_review
     if debug_images or until_stage != "supervision":

@@ -13,6 +13,7 @@ from pathlib import Path
 
 REPOS = {
     "Wan2.2": "https://github.com/Wan-Video/Wan2.2.git",
+    "cowtracker": "https://github.com/facebookresearch/cowtracker.git",
     "alltracker": "https://github.com/aharley/alltracker.git",
     "sam2": "https://github.com/facebookresearch/sam2.git",
     "vggt": "https://github.com/facebookresearch/vggt.git",
@@ -57,6 +58,11 @@ def main():
         directory = root/name
         if not directory.exists():
             subprocess.run(["git", "clone", "--recursive", url, str(directory)], check=True)
+            if name == "cowtracker":
+                subprocess.run(["git", "-C", str(directory), "checkout", "--detach",
+                                "1454f20045d3b514e5b8417907152677f3dba621"], check=True)
+                subprocess.run(["git", "-C", str(directory), "submodule", "update", "--init", "--recursive"],
+                               check=True)
             if name == "pytorch3d":
                 subprocess.run(["git", "-C", str(directory), "checkout", "--detach",
                                 "3eac7c62fed39a09768cd08119c5e1bf4daef559"], check=True)
@@ -85,6 +91,10 @@ def main():
             subprocess.run(command, check=True)
             subprocess.run([sys.executable, "generate.py", "--help"], cwd=directory,
                            stdout=subprocess.DEVNULL, check=True)
+        elif name == "cowtracker":
+            subprocess.run([sys.executable, "-m", "pip", "install",
+                            "timm==1.0.31", "einops", "matplotlib", "opencv-python",
+                            "huggingface_hub"], check=True)
         elif name == "alltracker":
             subprocess.run([sys.executable, "-m", "pip", "install", "-r",
                             str(directory/"requirements.txt")], check=True)
