@@ -29,4 +29,5 @@ cd "$UNIRIG"
 [ -f "$DST/skin.fbx" ] || { echo "UniRig produced no skin; see the error above."; exit 1; }
 "$PY" -m src.inference.merge --require_suffix=obj,fbx,FBX,dae,glb,gltf,vrm --num_runs=1 --id=0 \
   --source="$DST/skin.fbx" --target="$DST/input_baked.glb" --output="$DST/rigged.glb"
+"$HERE/../.venv/bin/python" "$HERE/../tests/rig_alignment_check.py" "$SRC/rigged.glb" "$DST/rigged.glb"
 echo "Wrote $DST/rigged.glb"

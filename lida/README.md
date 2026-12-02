@@ -70,6 +70,7 @@
 | `tests/leg_gap_axes.py` | 🍎 🐧 | 腿的左右間距和交叉，沿相機深度和身體自己的左右軸各量一次 |
 | `tests/fill_audit.py`、`rig_stages_png.py` | 🍎 | 加密出來的關節哪些有用；畫加密、合併前後的骨架 |
 | `tests/unirig_dump_bones.py`、`unirig_leg_chains.py` | 🍎 | UniRig 不同 seed 的骨架：關節數、每條腿有幾條骨鏈 |
+| `tests/leg_tilt.py`、`rig_alignment_check.py` | 🍎 🐧 | 每條腿往側邊歪多少；加密後的骨架有沒有和 mesh 對齊 |
 | `tests/metrics_table_png.py` | 🍎 | 駱駝的分數表畫成圖（↑↓ 和每欄最好的標綠） |
 
 `.sh` 腳本中開頭是 `#!/bin/zsh` 的（`run_paper_video.sh`、`finish_paper_video.sh`、`run_hf_asset.sh`、`remote/drive_mac_prep.sh`、`remote/fetch_paper_result.sh`）是給 Mac 用的；在 Linux 上要先裝 zsh。
@@ -413,16 +414,23 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
 
 交叉的 X 消失（`results/real_camel/hinge_vs_free.mp4`、`leg_depth_view_hinge.png`）；剩下的 3/16 是沿相機深度量、兩隻腳掌貼著，沿身體左右軸量是 0–1/16。代價集中在遠側前腿：追蹤點誤差中位數 UniRig 43 從 5.8 升到 18.7 px，109 → 43 從 4.4 升到 7.3 px。遠側前腿從近側前腿後面經過時，180 個追蹤點裡有 15 個跳到近側前腿上。
 
-**第 0 幀改用 TRELLIS.2 建模**（初步結果，有一個已知缺陷，見下）：TRELLIS.2 的 512 形狀 → `watertight_from_voxels.py --mode visibility` 修成封閉表面（原始輸出有內層、約 19000 個碎片和大破洞）→ 60000 面 → 相機擬合（IoU 0.851，Hunyuan3D-2 是 0.869）→ UniRig → 均勻加密到 95 個 → 擬合中合併到 43 個，其餘設定和 109 → 43 相同，都經過 ARAP：
+**第 0 幀改用 TRELLIS.2 建模**：TRELLIS.2 的 512 形狀 → `watertight_from_voxels.py --mode visibility` 修成封閉表面（原始輸出有內層、約 19000 個碎片和大破洞）→ 60000 面 → 相機擬合（IoU 0.851，Hunyuan3D-2 是 0.869）→ UniRig → 均勻加密到 93 個 → 擬合中合併到 43 個，其餘設定和 109 → 43 相同，都經過 ARAP：
 
-| | SSIM ↑ | LPIPS AlexNet ↓ | LPIPS VGG ↓ | IoU ↑ | 拉扯 p99 ↓ | 抖動 ↓ | 前腿交叉 ↓ |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Hunyuan3D-2，109 → 43 | 0.879 | 0.099 | 0.096 | 0.874 | 9.8% | 0.46% | 9/16 |
-| Hunyuan3D-2，109 → 43，腿只前後擺 | 0.876 | 0.103 | 0.098 | 0.865 | 9.9% | 0.46% | 3/16 |
-| TRELLIS.2，95 → 43 | 0.893 | 0.091 | 0.086 | 0.904 | 10.7% | 0.43% | 0/16 |
-| TRELLIS.2，95 → 43，腿只前後擺 | 0.890 | 0.095 | 0.089 | 0.895 | 10.5% | 0.39% | 0/16 |
+| | SSIM ↑ | LPIPS AlexNet ↓ | LPIPS VGG ↓ | IoU ↑ | 拉扯 p99 ↓ | 抖動 ↓ | 前腿交叉 ↓ | 側歪 ↓ |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ActionMesh（Hunyuan3D-2 的 mesh） | 0.850 | 0.108 | 0.110 | 0.858 | 57.9% | 0.18% | 0/16 | 2.2% |
+| Hunyuan3D-2，UniRig 43 | 0.870 | 0.116 | 0.108 | 0.835 | 8.3% | 0.44% | 16/16 | 6.5% |
+| Hunyuan3D-2，UniRig 43，腿只前後擺 | 0.865 | 0.123 | 0.112 | 0.821 | 8.3% | 0.42% | 0/16 | 2.3% |
+| Hunyuan3D-2，109 → 43 | 0.879 | 0.099 | 0.096 | 0.874 | 9.8% | 0.46% | 9/16 | 5.2% |
+| Hunyuan3D-2，109 → 43，腿只前後擺 | 0.876 | 0.103 | 0.098 | 0.865 | 9.9% | 0.46% | 3/16 | 3.3% |
+| TRELLIS.2，93 → 43 | 0.893 | 0.092 | 0.087 | 0.902 | 10.4% | 0.42% | 0/16 | 5.5% |
+| TRELLIS.2，95 → 43，骨架偏 1.6%（舊） | 0.893 | 0.091 | 0.086 | 0.904 | 10.7% | 0.43% | 0/16 | 5.8% |
+| TRELLIS.2，95 → 43，骨架偏 1.6%（舊），腿只前後擺 | 0.890 | 0.095 | 0.089 | 0.895 | 10.5% | 0.39% | 0/16 | 2.5% |
 
-- **已知缺陷（還沒修、沒重跑）**：這兩個 TRELLIS.2 結果用的加密骨架整副比 mesh 高了模型大小的 1.6%。`densify_skeleton.py` 切長骨頭時，兩個後蹄的關節超出 mesh 底部；UniRig 蒙皮前的置中把關節也算進外框（`augment.py`），合併時只用 mesh 的外框還原（`merge.py`），於是整副骨架平移。Hunyuan3D-2 的均勻 109 沒有這個問題（切兩段 86 是 0.3%）。上面的數字會在修正後更新。
+側歪（`tests/leg_tilt.py`）：每條腿的腳相對腿根，沿身體左右軸離開靜止姿勢的最大量（模型大小的 %），四條腿平均。
+
+- **前腿交叉 0/16 只表示同一對腿沒有互換位置。** TRELLIS.2 沒有限制時腿仍然會側歪，和 Hunyuan3D-2 的 109 → 43 差不多；從 +90° 看，中間幾幀有一條後腿撇出去，和前腿在畫面上疊成 X（`results/real_camel/final_compare.mp4`、`trellis2_views.png`）。加「腿只前後擺」後側歪大約減半，輸入視角分數略降。
+- **骨架偏移（已修）**：`densify_skeleton.py` 切長骨頭時，兩個後蹄的關節超出 mesh 底部；UniRig 蒙皮前的置中把關節也算進外框（`augment.py`），合併時只用 mesh 的外框還原（`merge.py`），整副骨架因此高了 1.6%。現在切出來的關節不能超出 mesh 的外框，`prep_00b_unirig_dense_mac.sh` 最後會用 `tests/rig_alignment_check.py` 核對。修正前後的分數最多差 0.002。Hunyuan3D-2 的均勻 109 沒有這個問題；切兩段 86 偏了 0.3%，沒有重跑。「腿只前後擺」的修正版還沒跑成，所以表中是舊骨架的數字。
 - 沿身體左右軸，TRELLIS.2 的兩隻前腳差 11.1–13.5%（Hunyuan3D-2 是 3.0–6.0%），交叉沿三種軸量都是 0/16。
 - 不能只歸因於 mesh：骨架、相機和貼圖也換了；ActionMesh 是在 Hunyuan3D-2 的 mesh 上跑的。從 +90° 看身體是斜的，尾巴貼在臀部，腿比影片略短。只有一段影片，分數都在輸入視角量。
 - **UniRig 只給這個 mesh 21 個關節**（9 個 seed 都一樣），少在蹄和頭。不是 seed、不是修補步驟（Hunyuan3D-2 經同一套修補還有 42 個）、不是表面平滑、也不是解析度（1024 版 22 個）；擺正後是 32 個，所以斜度是一部分原因，其餘不清楚（`results/real_camel/rig_count_compare.png`）。

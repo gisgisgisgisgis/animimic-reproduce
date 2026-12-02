@@ -163,6 +163,18 @@ def main():
         tet = np.load(args.tet)
         inside = tet["verts"][tet["tets"]].mean(1)  # tet centroids are strictly inside the body
         pts = np.c_[inside, np.ones(len(inside))] @ M
+    # Keep every cut joint inside the mesh's bounding box. UniRig centres mesh and joints together before skinning but
+    # undoes it with the mesh's box alone (augment.py, merge.py), so a joint outside the mesh (a hoof bone's tail can
+    # reach below the foot) shifts the whole skeleton in rigged.glb.
+    lo, hi = d["vertices"].min(0) - 1e-6, d["vertices"].max(0) + 1e-6
+    info["bones_cut_less"] = []
+    for j in range(n0):
+        k = pieces[j]
+        while k > 1 and any(((q < lo) | (q > hi)).any() for q in (J0[j] + (T0[j] - J0[j]) * i / k for i in range(1, k))):
+            k -= 1
+        if k < pieces[j]:
+            info["bones_cut_less"].append([names0[j], pieces[j], k])
+            pieces[j] = k
     joints, tails, parents, names, mats, src_col, first, last = split_bones(J0, T0, P0, names0, M0, pieces,
                                                                            args.connect_tol)
     info["after_split"] = len(joints)
