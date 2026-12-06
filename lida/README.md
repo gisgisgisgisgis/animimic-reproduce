@@ -23,7 +23,7 @@
 | 藍龍 | 0.824 | 0.871 | 14.4% → 7.2% |
 | 老鷹 | 0.760 | 0.858 | 13.7% → 6.6% |
 
-論文網頁上的 8 段影片全部跑完了，8 段的數字在[第 4 節](#4-結果)。論文影片的結果影片和圖片含有論文影片的畫面，所以不放在這個公開的 repo 裡；真實影片（駱駝）的結果影片和圖片在 [results/real_camel/](results/real_camel/)。
+論文網頁上的 8 段影片全部跑完了，8 段的數字在[第 4 節](#4-結果)。論文影片的結果影片和圖片含有論文影片的畫面，所以不放在這個公開的 repo 裡；真實影片（駱駝）的結果影片和圖片在 [results/real_camel/](results/real_camel/)，DAVIS 2017 的牛、熊、犀牛在 [results/davis/](results/davis/)。
 
 ## 文件導覽
 
@@ -34,6 +34,7 @@
 | [docs/UNDERSTANDING.md](docs/UNDERSTANDING.md) | 怎麼理解這個專案：論文在做什麼、每一步為什麼這樣做、數字怎麼看 |
 | [docs/TECHNICAL_NOTES.md](docs/TECHNICAL_NOTES.md) | 英文技術筆記：每個腳本和參數的細節 |
 | [results/real_camel/](results/real_camel/) | 真實影片（駱駝）的結果影片和圖片：和 ActionMesh 並排、分數表、rig 密度、腳交叉分析 |
+| [results/davis/](results/davis/) | 真實影片：DAVIS 2017 的牛、熊、犀牛，原本流程（Hunyuan3D-2 + UniRig）的結果影片、分數和資料怎麼來 |
 | `docs/3d_basics_tutorial.html` | 互動教材：mesh、UV、骨架、LBS、ARAP、可微分渲染（下載後用瀏覽器開） |
 
 ## 腳本一覽
@@ -73,6 +74,11 @@
 | `tests/unirig_dump_bones.py`、`unirig_leg_chains.py` | 🍎 | UniRig 不同 seed 的骨架：關節數、每條腿有幾條骨鏈 |
 | `tests/leg_tilt.py`、`rig_alignment_check.py` | 🍎 🐧 | 每條腿往側邊歪多少；加密後的骨架有沒有和 mesh 對齊 |
 | `tests/metrics_table_png.py` | 🍎 | 駱駝的分數表畫成圖（↑↓ 和每欄最好的標綠） |
+| `tests/mesh_compare_png.py`、`mesh_data_compare_png.py`、`rig_compare_png.py`、`leg_gap_compare_png.py`、`unirig_tilt_compare_png.py` | 🍎 🐧 | 駱駝 Hunyuan3D-2 對 TRELLIS.2 的比較圖：mesh、數字、骨架三階段、腿距、UniRig 斜放與擺正 |
+| `scripts/real/prep_davis.py`、`prep_davis_mac.sh` | 🍎 | DAVIS 2017 片段 → 序列（裁切、白底、DAVIS 遮罩）→ 建模、相機、UniRig、追蹤、深度、四面體、貼圖 |
+| `scripts/real/prep_davis_mac_gpu.sh`、`prep_davis_mac_cpu.sh` | 🍎 | 同上，拆成 GPU 和 CPU 兩部分，可以和 GPU 伺服器分工（要設 `ANIMAMIMIC_HOST`、`ANIMAMIMIC_REMOTE_ROOT`） |
+| `scripts/mac_polite_run.py` | 🍎 | 和別的實驗共用一台 Mac 時用：別的實驗在跑或在量速度時，暫停我們的指令 |
+| `scripts/real/finish_blender_rig.sh [名稱[:序列] ...]` | 🍎 | Stage 1／Stage 2（`STAGE=stage2`）在伺服器跑完後：下載、ARAP、評分、腿部指標；`PAPER=` 指定比較影片 |
 
 `.sh` 腳本中開頭是 `#!/bin/zsh` 的（`run_paper_video.sh`、`finish_paper_video.sh`、`run_hf_asset.sh`、`remote/drive_mac_prep.sh`、`remote/fetch_paper_result.sh`）是給 Mac 用的；在 Linux 上要先裝 zsh。
 
@@ -428,6 +434,7 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
 | TRELLIS.2，Blender 手綁 39 | 0.897 | 0.089 | 0.084 | 0.909 | 10.3% | 0.45% | 0/16 | 5.3% |
 | TRELLIS.2，95 → 43，骨架偏 1.6%（舊） | 0.893 | 0.091 | 0.086 | 0.904 | 10.7% | 0.43% | 0/16 | 5.8% |
 | TRELLIS.2，95 → 43，骨架偏 1.6%（舊），腿只前後擺 | 0.890 | 0.095 | 0.089 | 0.895 | 10.5% | 0.39% | 0/16 | 2.5% |
+| TRELLIS.2，93 → 43，腿只前後擺（修正後的骨架，12-03） | 0.890 | 0.097 | 0.090 | 0.892 | 10.1% | 0.38% | 0/16 | 2.4% |
 
 側歪（`tests/leg_tilt.py`）：每條腿的腳相對腿根，沿身體左右軸離開靜止姿勢的最大量（模型大小的 %），四條腿平均。
 
@@ -437,7 +444,7 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
   - 各腿側歪（近後、遠後、近前、遠前）：39 關節 7.4、3.6、3.4、6.9%，93 → 43 是 7.8、4.3、4.6、5.3%：三條略好，遠前腿較差。沿身體左右軸，兩隻前腳的最小間距從 10.8% 變成 8.5%（由腿估的軸），9.5% 變成 7.0%（鏡像軸）。
   - 沒有做：加密／合併、「腿只前後擺」。下顎和耳朵沒有關節。骨架只適用這個 mesh，換 mesh 座標要重放。
   - 影片 `results/real_camel/blender_vs_trellis2.mp4`，骨架 `blender_rig.png`、`blender_rig.glb`，腿 `leg_depth_view_blender.png`。
-- **骨架偏移（已修）**：`densify_skeleton.py` 切長骨頭時，兩個後蹄的關節超出 mesh 底部；UniRig 蒙皮前的置中把關節也算進外框（`augment.py`），合併時只用 mesh 的外框還原（`merge.py`），整副骨架因此高了 1.6%。現在切出來的關節不能超出 mesh 的外框，`prep_00b_unirig_dense_mac.sh` 最後會用 `tests/rig_alignment_check.py` 核對。修正前後的分數最多差 0.002。Hunyuan3D-2 的均勻 109 沒有這個問題；切兩段 86 偏了 0.3%，沒有重跑。「腿只前後擺」的修正版還沒跑成，所以表中是舊骨架的數字。
+- **骨架偏移（已修）**：`densify_skeleton.py` 切長骨頭時，兩個後蹄的關節超出 mesh 底部；UniRig 蒙皮前的置中把關節也算進外框（`augment.py`），合併時只用 mesh 的外框還原（`merge.py`），整副骨架因此高了 1.6%。現在切出來的關節不能超出 mesh 的外框，`prep_00b_unirig_dense_mac.sh` 最後會用 `tests/rig_alignment_check.py` 核對。修正前後的分數最多差 0.002。Hunyuan3D-2 的均勻 109 沒有這個問題；切兩段 86 偏了 0.3%，沒有重跑。「腿只前後擺」的修正版在 12-03 跑完（表中「修正後的骨架」那列）：側歪 2.4%，和舊骨架的 2.5% 差不多，從 +90° 看後腿和前腿疊成的 X 消失了。
 - 沿身體左右軸，TRELLIS.2 的兩隻前腳差 11.1–13.5%（Hunyuan3D-2 是 3.0–6.0%），交叉沿三種軸量都是 0/16。
 - 不能只歸因於 mesh：骨架、相機和貼圖也換了；ActionMesh 是在 Hunyuan3D-2 的 mesh 上跑的。從 +90° 看身體是斜的，尾巴貼在臀部，腿比影片略短。只有一段影片，分數都在輸入視角量。
 - **UniRig 只給這個 mesh 21 個關節**（9 個 seed 都一樣），少在蹄和頭。不是 seed、不是修補步驟（Hunyuan3D-2 經同一套修補還有 42 個）、不是表面平滑、也不是解析度（1024 版 22 個）；擺正後是 32 個，所以斜度是一部分原因，其餘不清楚（`results/real_camel/rig_count_compare.png`）。
@@ -447,6 +454,34 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
 **加密出來的關節哪些有用**（`tests/fill_audit.py`，均勻 109）：合併到 43 個時留下 UniRig 原本的 20/43、切長骨頭的 18/19、身體裡補的 5/47。補的關節全部是葉子，8 個幾乎沒分到皮。看起來贏過 UniRig 43 的主因是切長骨頭，但合併代價看的是表面移動，補的關節管的皮小、天生容易被併，所以只是推測。
 
 **LPIPS 的設定**（`tests/rescore_same_model.py`、`tests/paper_lpips_protocol.py`）：我們用 `lpips` 套件的 AlexNet，影像轉成 [-1, 1]、整張畫面。上表每一列都在同一個 process、用同一份權重重算過，數字完全一致。論文沒有寫骨幹、解析度和遮罩；用專案頁 8 段論文結果回推，SSIM 對得上（0.935 vs 0.932），LPIPS 用 AlexNet 是 0.052、VGG 是 0.062，都對不上 Table 1 的 0.0849，所以無法確認論文用哪一個。之後兩種都報。
+
+**Stage 2，TRELLIS.2 駱駝的 UniRig 93 → 43（2026-12-05）**：設定和 11-28 混元 3D 駱駝的 Stage 2 相同（fps 24、每幀 2 子步、2 層 × 10 次迭代、初始 E 1e5、lr 1e-3），CUDA 上約 1.6 小時。
+
+| 版本 | SSIM ↑ | LPIPS AlexNet ↓ | LPIPS VGG ↓ | IoU ↑ | 拉扯 p99 ↓ | 抖動 ↓ | 側歪 ↓ |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Stage 1 + ARAP | 0.893 | 0.092 | 0.087 | 0.902 | 10.4% | 0.42% | 5.5% |
+| Stage 2 | 0.891 | 0.091 | 0.087 | 0.903 | 16.9% | 0.44% | 5.5% |
+| Stage 2 + ARAP | 0.890 | 0.092 | 0.088 | 0.901 | 10.9% | 0.43% | 5.5% |
+
+- **拉扯**：Stage 2 比 Stage 1 原始結果少（19.3% → 16.9%），但兩者都加 ARAP 後反而是 Stage 1 較低。
+- **楊氏模數幾乎沒動**（初始 100,000，最後在 98,000–102,000 之間），和 [docs/E_為什麼沒影響.md](docs/E_為什麼沒影響.md) 一致。
+- **結論和 11-28 混元 3D 駱駝一樣**：這段影片上 Stage 2 沒有比 Stage 1 + ARAP 好。
+
+**真實影片：DAVIS 2017 的牛、熊、犀牛**（[results/davis/](results/davis/)）：流程和駱駝相同（Hunyuan3D-2 → UniRig → Stage 1 → ARAP），Stage 1 設定也相同。
+
+| 動物 | SSIM ↑ | LPIPS AlexNet ↓ | LPIPS VGG ↓ | IoU ↑ | 拉扯 p99 ↓ | 抖動 ↓ |
+| --- | --- | --- | --- | --- | --- | --- |
+| 牛（24 幀，UniRig 35 關節） | 0.902 | 0.101 | 0.087 | 0.820 | 11.3% | 1.03% |
+| 熊（24 幀，UniRig 34） | 0.810 | 0.148 | 0.143 | 0.836 | 11.8% | 1.01% |
+| 犀牛（18 幀，UniRig 34） | 0.846 | 0.121 | 0.117 | 0.878 | 9.5% | 0.60% |
+
+**拉扯指標修正（2026-12-06）**：`tests/surface_distortion.py` 原本拿姿勢後的邊長，去比「墊高過」的靜止邊長（墊到中位數邊長的 1/4）。比這個短的邊連靜止時都被算成壓縮，網格裡短邊很多時（例如細分過的眼球），第 0 幀就會顯示很大的拉扯。
+
+- 現在只在分母墊高：|l − l₀| / max(l₀, 中位數 / 4)。
+- DAVIS 那張表用的是新算法。
+- 這份 README 其他表格的拉扯是舊算法，Hunyuan3D-2 和 TRELLIS.2 的 mesh 大約偏高 0.3 個百分點。
+- 排名可能會變。例如 DAVIS 牛，舊算法 UniRig 11.6%、新算法 11.3%。
+- Stage 1 自己的剛性項（`animamimic/stage1.py`）也有同樣的寫法，但為了讓已跑的結果能互相比較，沒有改。
 
 ## 授權與致謝
 

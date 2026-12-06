@@ -4,8 +4,9 @@
 
 The paper's claim for Stage 2 (Sec. 4.3, Fig. 6) is qualitative: skinning distorts regions with large local
 deformation, and the simulation "removes these surface-mesh artifacts". Measured per frame on the surface mesh:
-- strain: |edge length / rest length - 1|, mean and 99th percentile over edges (rest lengths floored at a quarter
-  of the median edge, as in Stage 1's rigidity term, so sliver edges do not dominate);
+- strain: |edge length - rest length| / max(rest length, a quarter of the median edge), mean and 99th percentile
+  over edges (the floor only in the denominator, so sliver edges do not dominate; before 2026-12-06 the posed length
+  was compared with the floored rest length, which counted every short edge as compressed even at rest);
 - jitter: second difference of vertex positions between frames, mean over vertices, as % of the mesh size.
 """
 import argparse
@@ -37,13 +38,16 @@ _, first = np.unique(we.numpy(), axis=0, return_index=True)
 edges = edges[torch.from_numpy(np.sort(first))]
 edges = edges[weld[edges[:, 0]] != weld[edges[:, 1]]]
 l0 = (V0[edges[:, 0]] - V0[edges[:, 1]]).norm(dim=-1)
-l0 = l0.clamp_min(0.25 * l0.median())
+# Fixed 2026-12-06: the floor goes in the denominator only. Comparing the posed length with the floored rest length
+# counted every edge shorter than the floor as compressed even at rest (strain 1 - l0 / floor): the self-built puppy
+# v3, whose eyeball spheres have many short edges, read p99 52 % in every frame, frame 0 included.
+l0_den = l0.clamp_min(0.25 * l0.median())
 size = float((V0.max(0).values - V0.min(0).values).max())
 out = {}
 for path in args.result:
     V = torch.from_numpy(np.load(path)["verts"]).double()
     l = (V[:, edges[:, 0]] - V[:, edges[:, 1]]).norm(dim=-1)
-    strain = (l / l0 - 1.0).abs()
+    strain = (l - l0).abs() / l0_den
     jitter = (V[2:] - 2 * V[1:-1] + V[:-2]).norm(dim=-1).mean(-1) / size * 100
     out[path] = {"strain_mean": strain.mean(1).numpy().round(5).tolist(),
                  "strain_p99": strain.quantile(0.99, dim=1).numpy().round(5).tolist(),

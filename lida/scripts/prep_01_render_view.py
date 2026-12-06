@@ -28,6 +28,8 @@ def main():
     ap.add_argument("--fov", type=float, default=40.0)
     ap.add_argument("--image_size", type=int, default=512)
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--backend", default="auto", help="renderer (auto: raster on MPS, PyTorch3D otherwise); "
+                    "raster runs on the CPU without PyTorch3D")
     ap.add_argument("--keep_camera", action="store_true",
                     help="use the existing camera.json, e.g. one fitted to a given video by prep_09b_fit_frame0.py")
     args = ap.parse_args()
@@ -47,7 +49,7 @@ def main():
         camera = Camera.from_json(seq / "camera.json", device)
     else:
         camera = Camera.look_at(args.dist, args.elev, args.azim, args.fov, args.image_size, device=device)
-    rgb, mask = render_in_chunks(build_renderer(mesh, camera, device), mesh.verts[None])
+    rgb, mask = render_in_chunks(build_renderer(mesh, camera, device, args.backend), mesh.verts[None])
 
     imageio.imwrite(seq / "reference.png", (rgb[0].clamp(0, 1).cpu().numpy() * 255).astype(np.uint8))
     if args.keep_camera and (seq / "reference_mask.png").exists():
