@@ -1,0 +1,10 @@
+{"note": "frame 0 keypoints placed by hand on the 640 px frame0.png (x right, y down); the cow faces right and shows its right side (near = R). Walking: near fore, near hind and far hind planted, far fore lifted (fetlock flexed). hock* = point of the hock joint, mcp*/mtp* = fetlocks, *toe = hoof tip.",
+ "image_size": 640,
+ "points": {"nose": [594, 285], "jawTip": [582, 298], "eyeR": [563, 242], "earBaseR": [540, 214], "earTipR": [543, 240],
+            "bell": [518, 309],
+            "wristR": [428, 370], "mcpR": [431, 411], "ftoeR": [455, 427],
+            "wristL": [397, 375], "mcpL": [380, 398], "ftoeL": [363, 425],
+            "hockR": [203, 370], "mtpR": [210, 432], "htoeR": [230, 455],
+            "hockL": [240, 360], "mtpL": [270, 427], "htoeL": [293, 445],
+            "tailBase": [188, 212], "tail9": [180, 400]},
+ "weights": {"jawTip": 0.5, "earBaseR": 0.5, "earTipR": 0.3, "tailBase": 0.5, "tail9": 0.7, "bell": 0.7}}

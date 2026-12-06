@@ -1,0 +1,7 @@
+{"note": "frame 0 keypoints placed by hand on the 512 px image (x right, y down); the puppy shows its left side (near = L)",
+ "image_size": 512,
+ "points": {"nose": [113, 217], "eyeL": [153, 197], "eyeR": [124, 193],
+            "earBaseL": [196, 163], "earTipL": [265, 174], "earBaseR": [127, 165], "earTipR": [92, 176],
+            "wristL": [214, 358], "ftoeL": [213, 398], "wristR": [162, 348], "ftoeR": [156, 378],
+            "htoeL": [306, 343], "htoeR": [263, 333], "tailBase": [302, 216], "tail6": [336, 218]},
+ "weights": {"wristL": 0.5, "wristR": 0.5, "earBaseL": 0.5, "earBaseR": 0.5, "tailBase": 0.5}}

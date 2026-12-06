@@ -25,6 +25,8 @@
 
 論文網頁上的 8 段影片全部跑完了，8 段的數字在[第 4 節](#4-結果)。論文影片的結果影片和圖片含有論文影片的畫面，所以不放在這個公開的 repo 裡；真實影片（駱駝）的結果影片和圖片在 [results/real_camel/](results/real_camel/)，DAVIS 2017 的牛、熊、犀牛在 [results/davis/](results/davis/)。
 
+**這條分支（`lida/opus-5.5-extra-rig-plus-rebuilt-mesh-rig`）**在原本流程之外，多了 Opus 5.5 另外做的兩件事：手綁先驗骨架（附關節活動範圍），以及不用 Hunyuan3D-2、從頭重建 mesh 再綁骨架（小狗、牛；有口腔、下顎關節和可以闔上的眼皮）；另外還有多幀貼圖。說明、分數和影片在 [results/opus_extra/](results/opus_extra/)，摘要在[第 13 節](#13-opus-55-額外做的手綁骨架以及重建-mesh-再綁骨架)。
+
 ## 文件導覽
 
 | 文件 | 內容 |
@@ -35,6 +37,7 @@
 | [docs/TECHNICAL_NOTES.md](docs/TECHNICAL_NOTES.md) | 英文技術筆記：每個腳本和參數的細節 |
 | [results/real_camel/](results/real_camel/) | 真實影片（駱駝）的結果影片和圖片：和 ActionMesh 並排、分數表、rig 密度、腳交叉分析 |
 | [results/davis/](results/davis/) | 真實影片：DAVIS 2017 的牛、熊、犀牛，原本流程（Hunyuan3D-2 + UniRig）的結果影片、分數和資料怎麼來 |
+| [results/opus_extra/](results/opus_extra/) | 這條分支多的：手綁先驗骨架、重建 mesh 再綁骨架、多幀貼圖的做法、分數和影片 |
 | `docs/3d_basics_tutorial.html` | 互動教材：mesh、UV、骨架、LBS、ARAP、可微分渲染（下載後用瀏覽器開） |
 
 ## 腳本一覽
@@ -79,6 +82,12 @@
 | `scripts/real/prep_davis_mac_gpu.sh`、`prep_davis_mac_cpu.sh` | 🍎 | 同上，拆成 GPU 和 CPU 兩部分，可以和 GPU 伺服器分工（要設 `ANIMAMIMIC_HOST`、`ANIMAMIMIC_REMOTE_ROOT`） |
 | `scripts/mac_polite_run.py` | 🍎 | 和別的實驗共用一台 Mac 時用：別的實驗在跑或在量速度時，暫停我們的指令 |
 | `scripts/real/finish_blender_rig.sh [名稱[:序列] ...]` | 🍎 | Stage 1／Stage 2（`STAGE=stage2`）在伺服器跑完後：下載、ARAP、評分、腿部指標；`PAPER=` 指定比較影片 |
+| `scripts/real/prior_rig.py`、`blender_<動物>_rig_prior.py` | 🍎 | 手綁先驗骨架：依解剖在 Blender 裡放關節（下顎、唇、耳、多節脖子和尾巴），嘴沿嘴線切開，寫出 `joint_limits.json`（第 13 節） |
+| `scripts/run_animamimic.py --joint_limits` | 🍎 🐧 | 每次更新後把關節旋轉投影回活動範圍內（`animamimic/limits.py`，`tests/test_limits.py`） |
+| `scripts/run_animamimic.py --rigid_free`、`--part_rgb`、`--w_part_rgb` | 🍎 🐧 | 指定的關節不算剛性項（下顎、眼皮）；只看某個關節框內顏色的 rgb 損失 |
+| `scripts/real/blender_camel_demo.py`、`tests/prior_demo_video.py` | 🍎 | 駱駝先驗骨架手動擺姿勢的示範影片 |
+| `scripts/selfmesh/` | 🍎 | 從頭重建 mesh：配方（`species_self.py`、`pa/`）→ 建網格和蒙皮（`selfmesh.py`）→ 對齊第 0 幀（`fit_selfmesh.py`）→ 建成序列（`make_seq.sh`）；`diag/` 是診斷工具 |
+| `scripts/bake_multiframe.py`、`scripts/selfmesh/rescore_texture.sh` | 🍎 🐧 | 用 Stage 1 每一幀的姿勢重烘貼圖；換貼圖後重新評分 |
 
 `.sh` 腳本中開頭是 `#!/bin/zsh` 的（`run_paper_video.sh`、`finish_paper_video.sh`、`run_hf_asset.sh`、`remote/drive_mac_prep.sh`、`remote/fetch_paper_result.sh`）是給 Mac 用的；在 Linux 上要先裝 zsh。
 
@@ -482,6 +491,40 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
 - 這份 README 其他表格的拉扯是舊算法，Hunyuan3D-2 和 TRELLIS.2 的 mesh 大約偏高 0.3 個百分點。
 - 排名可能會變。例如 DAVIS 牛，舊算法 UniRig 11.6%、新算法 11.3%。
 - Stage 1 自己的剛性項（`animamimic/stage1.py`）也有同樣的寫法，但為了讓已跑的結果能互相比較，沒有改。
+
+## 13. Opus 5.5 額外做的：手綁骨架，以及重建 mesh 再綁骨架
+
+詳細做法、全部分數、影片和重跑指令在 [results/opus_extra/](results/opus_extra/)。以下都經過 ARAP，拉扯 p99 用修正後的算法，每種只跑一次。
+
+**手綁先驗骨架**：mesh、貼圖、相機、追蹤點、深度和 Stage 1 設定都和 UniRig 版相同，只換骨架、蒙皮和關節活動範圍（`--joint_limits`）。
+
+| 影片 | 骨架 | SSIM ↑ | LPIPS AlexNet ↓ | IoU ↑ | 拉扯 p99 ↓ |
+| --- | --- | --- | --- | --- | --- |
+| 駱駝（TRELLIS.2） | 先驗 49 ／ UniRig 93 → 43 | 0.895 ／ 0.893 | 0.089 ／ 0.092 | 0.907 ／ 0.902 | 10.3% ／ 10.4% |
+| 小貓 | 先驗 40 ／ UniRig 23 | 0.898 ／ 0.893 | 0.083 ／ 0.088 | 0.902 ／ 0.893 | 9.1% ／ 8.7% |
+| 小狗 | 先驗 44 ／ UniRig 43 | 0.922 ／ 0.920 | 0.079 ／ 0.083 | 0.839 ／ 0.829 | 9.7% ／ 9.6% |
+| 白狼 | 先驗 39 ／ UniRig 32 | 0.910 ／ 0.909 | 0.080 ／ 0.080 | 0.913 ／ 0.913 | 6.2% ／ 6.2% |
+| 牛 | 先驗 37 ／ UniRig 35 | 0.903 ／ 0.902 | 0.105 ／ 0.101 | 0.818 ／ 0.820 | 11.6% ／ 11.3% |
+| 熊 | 先驗 34 ／ UniRig 34 | 0.817 ／ 0.810 | 0.135 ／ 0.148 | 0.869 ／ 0.836 | 12.7% ／ 11.8% |
+| 犀牛 | 先驗 35 ／ UniRig 34 | 0.851 ／ 0.846 | 0.116 ／ 0.121 | 0.893 ／ 0.878 | 10.1% ／ 9.5% |
+
+- 影像分數：小貓、熊、犀牛先驗較好，小狗略好，白狼、牛打平；拉扯 p99 大多是 UniRig 略低。
+- 腿側歪約少一半：駱駝 2.8%（UniRig 5.5%），牛 3.2%（UniRig 6.0%）。
+- 嘴都沒張開：落在下顎的追蹤點幾乎跟著頭動，Stage 1 沒有張嘴的訊號。
+
+**重建 mesh 再綁骨架**（`scripts/selfmesh/`）：mesh、骨架、蒙皮從頭一起做，有口腔、舌頭、眼球和上下眼皮各一個關節。第 0 幀輪廓 IoU：小狗 0.912、牛 0.922（Hunyuan3D-2 是 0.846、0.847）。
+
+| | SSIM ↑ | LPIPS AlexNet ↓ | IoU ↑ | 拉扯 p99 ↓ | 抖動 ↓ |
+| --- | --- | --- | --- | --- | --- |
+| 小狗，Hunyuan3D-2 + 先驗 44 | 0.922 | 0.079 | 0.839 | 9.7% | 3.15% |
+| 小狗，重建 v4 | 0.919 | 0.087 | 0.868 | 9.0% | 2.83% |
+| 牛，Hunyuan3D-2 + 先驗 37 | 0.903 | 0.105 | 0.818 | 11.6% | 1.00% |
+| 牛，重建 | 0.900 | 0.095 | 0.818 | 11.2% | 1.01% |
+
+- 小狗的 IoU 高約 0.03，拉扯和抖動較低；SSIM、LPIPS 略差，差在臉的正面看起來不像。
+- 眼皮會在影片瞇眼的幾幀闔上；下顎沒張開，頭也轉得比先驗骨架少，掃角度後確認是損失最低點，不是卡住。
+
+**多幀貼圖**（`scripts/bake_multiframe.py`）：用 Stage 1 每一幀的姿勢重烘貼圖。三種 mesh 都重烘後，SSIM 都升約 0.003–0.005，LPIPS 都差 0.001–0.002，排名不變；看得到的貼圖比例小狗從 22% 升到 34%，重建小狗臉上的灰色斑塊幾乎消失。
 
 ## 授權與致謝
 

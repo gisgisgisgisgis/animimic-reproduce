@@ -15,6 +15,8 @@ from animamimic.render import build_renderer, render_in_chunks  # noqa: E402
 from animamimic.rig import forward_kinematics  # noqa: E402
 from animamimic.sequence import load_sequence  # noqa: E402
 from animamimic.stage1 import Stage1Config, run_stage1  # noqa: E402
+from animamimic.gltf_rig import RiggedGLB  # noqa: E402
+from animamimic.limits import JointLimits  # noqa: E402
 from animamimic.stage2 import Stage2Config, run_stage2  # noqa: E402
 
 
@@ -52,6 +54,12 @@ def main():
                     help="rasterizer edge softness for L_rgb/L_mask; 1e-4 blurs edges by ~4 px at 256 px")
     ap.add_argument("--w_rigid", type=float, default=Stage1Config.w_rigid,
                     help="edge-length rigidity weight; 0 = off (the paper has no such term)")
+    ap.add_argument("--rigid_free", default="",
+                    help="not in the paper: comma-separated joints whose skin may stretch (e.g. jaw,lidUL,lidDL); "
+                         "their edges are left out of the rigidity term")
+    ap.add_argument("--w_part_rgb", type=float, default=0.0,
+                    help="not in the paper: weight of L_rgb inside the image box of --part_rgb joints' skin")
+    ap.add_argument("--part_rgb", default="", help="comma-separated joints for --w_part_rgb (e.g. jaw)")
     ap.add_argument("--merge_at", type=int, default=-1, help="iteration at which to merge joints into their parents; -1 = off")
     ap.add_argument("--merge_to", type=int, default=0, help="merge until this many joints are left")
     ap.add_argument("--merge_tol", type=float, default=0.0,
@@ -60,6 +68,8 @@ def main():
                     help="not in the paper: hold the leg joints to front-back swings (animamimic/legs.py)")
     ap.add_argument("--leg_belly", type=float, default=Stage1Config.leg_belly,
                     help="where the legs start, as a fraction of the mesh's image height from the top")
+    ap.add_argument("--joint_limits", default="",
+                    help="not in the paper: joint_limits.json with a range of motion per joint (animamimic/limits.py)")
     args = ap.parse_args()
 
     torch.manual_seed(0)
@@ -85,14 +95,33 @@ def main():
         cfg1 = Stage1Config(iters=args.iters, batch_frames=args.batch_frames, depth_norm=args.depth_norm, w_depth=args.w_depth, depth_mode=args.depth_mode,
                             w_reg=args.w_reg, trans_max=args.trans_max, sigma=args.sigma, w_rigid=args.w_rigid,
                             merge_at=args.merge_at, merge_to=args.merge_to, merge_tol=args.merge_tol,
-                            leg_hinge=args.leg_hinge, leg_belly=args.leg_belly)
-        res1 = run_stage1(seq, cfg1, device, args.backend)
+                            leg_hinge=args.leg_hinge, leg_belly=args.leg_belly, joint_limits=args.joint_limits,
+                            rigid_free=args.rigid_free, w_part_rgb=args.w_part_rgb, part_rgb=args.part_rgb)
+        limits, rigid_free = None, None
+        glb = RiggedGLB(Path(args.seq) / "rigged.glb")
+        joint_names = [glb.g.nodes[n].name for n in glb.joint_nodes]
+        if args.joint_limits:
+            limits = JointLimits(args.joint_limits, joint_names, device)
+            print(limits)
+        if args.rigid_free:
+            missing = [n for n in args.rigid_free.split(",") if n not in joint_names]
+            if missing:
+                raise SystemExit(f"--rigid_free: no joints {missing} in the rig")
+            rigid_free = [joint_names.index(n) for n in args.rigid_free.split(",")]
+        part_rgb = None
+        if args.part_rgb:
+            missing = [n for n in args.part_rgb.split(",") if n not in joint_names]
+            if missing:
+                raise SystemExit(f"--part_rgb: no joints {missing} in the rig")
+            part_rgb = [joint_names.index(n) for n in args.part_rgb.split(",")]
+        res1 = run_stage1(seq, cfg1, device, args.backend, limits=limits, rigid_free=rigid_free, part_rgb=part_rgb)
         np.savez(out / "stage1.npz", r6d=res1["r6d"].cpu().numpy(), t=res1["t"].cpu().numpy(), verts=res1["verts"].cpu().numpy(),
                  frozen=res1["frozen"].numpy())
         json.dump({"history": res1["history"], "config": res1["config"], "skin_smooth": args.skin_smooth,
                    "joints_left": int((~res1["frozen"]).sum()), "merge_order": res1["merge_order"],
                    "merge_drift": res1["merge_drift"], "hinge_joints": res1["hinge_joints"],
-                   "hinge_axis": res1["hinge_axis"], "hinge_max_out_of_plane_deg": res1["hinge_max_out_of_plane_deg"]},
+                   "hinge_axis": res1["hinge_axis"], "hinge_max_out_of_plane_deg": res1["hinge_max_out_of_plane_deg"],
+                   "limits_at_bound": res1["limits_at_bound"]},
                   open(out / "stage1.json", "w"), indent=2)
         save_preview(seq, res1["verts"], device, args.backend, out / "stage1_vs_video.mp4", args.sigma)
 
