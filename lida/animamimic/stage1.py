@@ -63,7 +63,7 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
     if tr.depth is not None:
         rest = point_positions(mesh.verts[None], mesh.faces, tr.face, tr.bary)[0]
         _, z0 = cam.project(rest)
-        z_target = normalize_depth_targets(tr.depth, z0, tr.visible, cfg.depth_norm)
+        z_target = normalize_depth_targets(tr.depth, z0, tr.visible, cfg.depth_norm, tr.ref)
 
     r6d, t = identity_pose(T, rig.num_joints, device)
     identity = torch.tensor(IDENTITY_6D, device=device, dtype=r6d.dtype)

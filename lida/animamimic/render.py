@@ -275,7 +275,9 @@ def build_renderer(mesh: MeshData, camera: Camera, device, backend: str = "auto"
     """sigma: edge softness of the soft rasterizer. 1e-4 (PyTorch3D's usual value) spreads each edge over
     about 4 px at 256 px; smaller is sharper but gives the mask loss gradients only near the edges."""
     if backend == "auto":
-        backend = "raster" if device.type == "mps" else "pytorch3d"
+        import importlib.util
+        has_p3d = importlib.util.find_spec("pytorch3d") is not None
+        backend = "pytorch3d" if device.type != "mps" and has_p3d else "raster"
     if backend == "pytorch3d":
         return PyTorch3DRenderer(mesh, camera, device, sigma=sigma)
     if backend == "raster":

@@ -58,11 +58,13 @@ def main():
                     help="stop merging when the next merge would move the surface this far (normalized units); 0 = no limit")
     ap.add_argument("--leg_hinge", action="store_true",
                     help="not in the paper: hold the leg joints to front-back swings (animamimic/legs.py)")
+    ap.add_argument("--seed", type=int, default=0, help="torch seed for Stage 1's frame batches")
     ap.add_argument("--leg_belly", type=float, default=Stage1Config.leg_belly,
                     help="where the legs start, as a fraction of the mesh's image height from the top")
     args = ap.parse_args()
 
-    torch.manual_seed(0)
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
     device = pick_device(args.device)
     print(f"device={device}")
     out = Path(args.out)

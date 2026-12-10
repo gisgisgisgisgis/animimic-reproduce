@@ -125,3 +125,37 @@ def smooth_skin_weights(rig: Rig, verts: torch.Tensor, faces: torch.Tensor, step
 def identity_pose(num_frames: int, num_joints: int, device, dtype=torch.float32):
     r6d = torch.tensor(IDENTITY_6D, device=device, dtype=dtype).repeat(num_frames, num_joints, 1)
     return r6d, torch.zeros(num_frames, num_joints, 3, device=device, dtype=dtype)
+
+
+def _dist_to_polyline(x, pts):
+    """x: (V, 3), pts: (P, 3) -> (V,) distance to the polyline through pts."""
+    a, b = pts[:-1], pts[1:]
+    ab = b - a
+    s = (((x[:, None] - a[None]) * ab[None]).sum(-1) / (ab * ab).sum(-1).clamp_min(1e-12)).clamp(0, 1)
+    return (x[:, None] - (a[None] + s[..., None] * ab[None])).norm(dim=-1).amin(1)
+
+
+def restrict_leg_skin(rig: Rig, verts: torch.Tensor, limbs, k=1.6, soft=0.5) -> Rig:
+    """Leg joints move only the leg. UniRig (and skin smoothing) let the upper joints of a leg pull on the flank and
+    belly, which tear when the leg swings far. For each leg (chain of joints, top first): its radius r = median distance
+    of the vertices of its lower half to the bone polyline; a vertex keeps the weights of that leg's joints in full
+    within k*r of the polyline, none beyond (k+soft)*r, linearly in between. The weight taken away goes to the joint the
+    leg hangs from (the parent of its top joint). Returns a new Rig with the same number of influences per vertex,
+    plus that parent added where needed."""
+    K = rig.num_joints
+    W = torch.zeros(len(verts), K, device=verts.device, dtype=rig.skin_w.dtype).scatter_add_(1, rig.skin_idx, rig.skin_w)
+    J = rig.joints
+    dom = W.argmax(1)
+    for c in limbs:
+        c = list(c)
+        d = _dist_to_polyline(verts, J[c])
+        low = torch.isin(dom, torch.tensor(c[len(c) // 2:], device=verts.device))
+        r = d[low].median() if low.sum() > 20 else d[torch.isin(dom, torch.tensor(c, device=verts.device))].median()
+        keep = ((k + soft) * r - d).div(soft * r).clamp(0, 1)
+        moved = W[:, c].sum(1) * (1 - keep)
+        W[:, c] = W[:, c] * keep[:, None]
+        W[:, rig.parents[c[0]]] += moved
+    M = rig.skin_idx.shape[1] + 1
+    w, idx = W.topk(M, dim=1)
+    w = w / w.sum(1, keepdim=True).clamp_min(1e-12)
+    return Rig(rig.joints, rig.parents, idx, w)

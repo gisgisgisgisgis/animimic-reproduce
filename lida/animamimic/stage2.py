@@ -137,7 +137,7 @@ def run_stage2(seq: Sequence, stage1, tet_verts, tets, cfg: Stage2Config, device
     z_target = None
     if tr.depth is not None:
         rest = point_positions(mesh.verts[None], mesh.faces, tr.face, tr.bary)[0]
-        z_target = normalize_depth_targets(tr.depth, cam.project(rest)[1], tr.visible, cfg.depth_norm)
+        z_target = normalize_depth_targets(tr.depth, cam.project(rest)[1], tr.visible, cfg.depth_norm, tr.ref)
 
     v0 = torch.zeros_like(x0)
     history, xs, E = [], None, None

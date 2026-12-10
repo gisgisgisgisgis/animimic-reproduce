@@ -4,9 +4,14 @@
 <seq>/camera.json   the camera used to render the reference view
 <seq>/frames/*.png  reference video
 <seq>/masks/*.png   SAM2 foreground masks
-<seq>/tracks.npz    xy (T, N, 2) in pixels; visible (T, N)
+<seq>/tracks.npz    xy (T, N, 2) in pixels; visible (T, N); optional ref = frame the tracks start at (default 0)
 <seq>/depth.npz     depth (T, H, W), monocular depth from VGGT
+
+ANIMAMIMIC_HOLDOUT=<fraction> hides that share of the tracks from every fit (for evaluation on unseen tracks, see
+scripts/davis/eval_holdout.py). Whole 24 px blocks of the reference frame are hidden, so a hidden track has no
+neighbour a pixel away that the fit did see.
 """
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,13 +40,22 @@ class Sequence:
         return self.mask.shape[0]
 
 
-def build_tracks(mesh, camera, xy, visible, depth, device) -> TrackTargets:
-    """Lift frame-0 pixels onto the rest mesh and drop those that miss it."""
-    keep, face, bary = lift_query_points(mesh.verts, mesh.faces, camera, xy[0])
+def holdout_tracks(xy_ref, image_size, frac, block=24, seed=1234):
+    """(N,) bool, True = hidden. xy_ref: (N, 2) track positions in the reference frame, in pixels of image_size."""
+    xy = np.asarray(xy_ref, dtype=np.float64) * 384.0 / image_size
+    nb = int(np.ceil(384 / block)) + 1
+    cell = np.clip(xy // block, 0, nb - 1).astype(np.int64)
+    hidden = np.random.default_rng(seed).random(nb * nb) < frac
+    return hidden[cell[:, 1] * nb + cell[:, 0]]
+
+
+def build_tracks(mesh, camera, xy, visible, depth, device, ref=0) -> TrackTargets:
+    """Lift the pixels of frame `ref` (the one the rest mesh shows) onto the rest mesh and drop those that miss it."""
+    keep, face, bary = lift_query_points(mesh.verts, mesh.faces, camera, xy[ref])
     if keep.sum() == 0:
         raise ValueError("No tracked point hits the mesh; check that camera.json matches the frames.")
     return TrackTargets(
-        face, bary, xy[:, keep], visible[:, keep], None if depth is None else depth[:, keep],
+        face, bary, xy[:, keep], visible[:, keep], None if depth is None else depth[:, keep], ref,
     )
 
 
@@ -74,9 +88,14 @@ def load_sequence(seq_dir, device, image_size=None, skin_smooth=0) -> Sequence:
     scale = size / source_size
     xy = torch.from_numpy(tr["xy"]).float().to(device) * scale
     visible = torch.from_numpy(tr["visible"]).bool().to(device)
+    ref = int(tr["ref"]) if "ref" in tr else 0
+    frac = float(os.environ.get("ANIMAMIMIC_HOLDOUT", 0))
+    if frac > 0:
+        seen = torch.from_numpy(~holdout_tracks(tr["xy"][ref], source_size, frac)).to(device)
+        xy, visible = xy[:, seen], visible[:, seen]
 
     d = torch.from_numpy(np.load(seq_dir / "depth.npz")["depth"]).float().to(device)
     grid = xy / size * 2.0 - 1.0
     raw = F.grid_sample(d[:, None], grid[:, None], align_corners=False, mode="bilinear")[:, 0, 0]
 
-    return Sequence(mesh, rig, camera, rgb, mask, build_tracks(mesh, camera, xy, visible, raw, device))
+    return Sequence(mesh, rig, camera, rgb, mask, build_tracks(mesh, camera, xy, visible, raw, device, ref))

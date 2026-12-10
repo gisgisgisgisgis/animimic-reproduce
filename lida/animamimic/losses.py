@@ -13,6 +13,7 @@ class TrackTargets:
     xy: torch.Tensor  # (T, N, 2) pixel coordinates
     visible: torch.Tensor  # (T, N) bool
     depth: torch.Tensor = None  # (T, N) raw monocular depth at the tracked pixels
+    ref: int = 0  # the frame the rest mesh was made from and the tracks start at
 
 
 def lift_query_points(verts, faces, camera: Camera, query_xy, chunk=512):
@@ -59,16 +60,17 @@ def point_positions(verts_t, faces, face_idx, bary):
     return (tri * bary[None, :, :, None]).sum(-2)
 
 
-def normalize_depth_targets(raw, reference_z, visible, mode="first_frame"):
+def normalize_depth_targets(raw, reference_z, visible, mode="first_frame", ref=0):
     """Operator N(.) of Eq. 8. The paper does not define it, so both options are configurable.
 
     first_frame: one scale and shift from frame 0, where mesh depth is known. Keeps motion in depth.
     per_frame: each frame is standardized on its own and matched to the frame-0 statistics.
+    ref: the frame the rest mesh shows, if it is not frame 0.
     """
-    v0 = visible[0]
+    v0 = visible[ref]
     mean_z, std_z = reference_z[v0].mean(), reference_z[v0].std().clamp_min(1e-6)
     if mode == "first_frame":
-        mean_d, std_d = raw[0][v0].mean(), raw[0][v0].std().clamp_min(1e-6)
+        mean_d, std_d = raw[ref][v0].mean(), raw[ref][v0].std().clamp_min(1e-6)
         return (raw - mean_d) / std_d * std_z + mean_z
     if mode == "per_frame":
         out = raw.clone()

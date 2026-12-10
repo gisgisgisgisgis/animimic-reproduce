@@ -13,5 +13,10 @@ def pick_device(name: str = "auto") -> torch.device:
 
 
 def physics_device(device: torch.device) -> torch.device:
-    """FEM needs float64 and batched SVD, which MPS does not provide."""
+    """FEM needs float64 and batched SVD, which MPS does not provide. Consumer CUDA cards (e.g. RTX 4090) run
+    float64 at 1/64 of float32, so ANIMAMIMIC_PHYSICS_DEVICE=cpu moves the physics to the CPU there as well."""
+    import os
+    forced = os.environ.get("ANIMAMIMIC_PHYSICS_DEVICE")
+    if forced:
+        return torch.device(forced)
     return torch.device("cpu") if device.type == "mps" else device
