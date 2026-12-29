@@ -18,6 +18,19 @@ skeleton.fbx), in UniRig's own frame. Two modes:
               of rigged.glb), at the piece of that bone nearest the point. Attaching to the nearest joint instead
               would hang belly joints from the legs, so the belly would swing with a leg.
 
+uniform mode takes --metric for steps 2 and 3 (animamimic/rigops/distance.py):
+  euclid    straight-line distance (as above).
+  geodesic  distance along the surface: a joint is added wherever the surface is farther than --spacing from every
+            joint along the surface, at the deepest inside point under that spot.
+  inbody    distance through the inside of the body (tet dual graph): a joint is added wherever the inside is
+            farther than --spacing from every joint along paths that stay inside.
+--attach decides the bone a new joint hangs from:
+  skin         the bone with the largest UniRig weight on the 8 surface vertices nearest in a straight line (step 3);
+               between two legs that touch, the vote can go to the other leg.
+  skin_metric  the same vote over the 8 surface vertices nearest by --metric, so only the body part the point is
+               inside of votes (default for geodesic and inbody).
+  metric       the nearest piece of any original bone by --metric. Hangs belly joints from the top of a leg.
+
 In both modes every original joint keeps its position. A child whose head sits on its parent's tail (a connected
 chain) hangs from the last piece of the parent; a child that starts elsewhere (branch joints such as the root,
 whose tail points away from its children) stays on the parent joint itself. Parents always come before children.
@@ -104,6 +117,45 @@ def farthest_points(heads, pts, s):
     return new
 
 
+def farthest_points_graph(graph, heads, s, samples, place):
+    """Farthest-point sampling by graph distance: until every sample node is within s of a joint along the graph.
+    samples: node indices that must be covered; place(node) -> the 3D point for a joint added at that node."""
+    dist = graph.from_nodes(graph.place(heads))
+    sd = dist[samples]
+    reach = np.isfinite(sd)
+    if not reach.all():
+        print(f"[warn] {int((~reach).sum())} sample points are not connected to any joint; left out")
+    samples, sd = samples[reach], sd[reach]
+    new = []
+    while sd.size and sd.max() > s:
+        i = int(samples[sd.argmax()])
+        new.append(place(i))
+        sd = np.minimum(sd, graph.from_nodes([i], limit=sd.max())[samples])
+    return new, float(sd.max()) if sd.size else 0.0
+
+
+def nearest_piece_graph(graph, p, joints, tails, n_pieces, k=5):
+    """Index of the piece (among the first n_pieces) nearest p along the graph; pieces are sampled at k points."""
+    d = graph.from_nodes(graph.place([p]))
+    u = np.linspace(0.0, 1.0, k)
+    best, best_d = 0, np.inf
+    for i in range(n_pieces):
+        pts = joints[i][None] + u[:, None] * (tails[i] - joints[i])[None]
+        dd = float(d[graph.place(pts)].min())
+        if dd < best_d:
+            best, best_d = i, dd
+    return best
+
+
+def driving_bone_graph(p, graph, vert_nodes, verts, skin_idx, skin_w, n_bones, k=8):
+    """driving_bone, with the k surface vertices nearest p by graph distance (straight distance breaks ties)."""
+    d = graph.from_nodes(graph.place([p]))[vert_nodes] + 1e-3 * np.linalg.norm(verts[:, :3] - p, axis=1)
+    nn = np.argsort(d)[:k]
+    w = np.zeros(n_bones)
+    np.add.at(w, skin_idx[nn].ravel(), skin_w[nn].ravel())
+    return int(w.argmax())
+
+
 def driving_bone(p, verts_tree, skin_idx, skin_w, n_bones, k=8):
     """The original joint with the largest skin weight on the k surface vertices nearest p."""
     _, nn = verts_tree.query(p, k=k)
@@ -135,6 +187,11 @@ def main():
                     "model's longest side (UniRig's median bone on the camel is 0.079)")
     ap.add_argument("--rig_glb", help="uniform mode: the seq's rigged.glb (to map tet points into UniRig's frame)")
     ap.add_argument("--tet", help="uniform mode: the seq's tet.npz (points inside the body)")
+    ap.add_argument("--metric", choices=["euclid", "geodesic", "inbody"], default="euclid",
+                    help="uniform mode: distance for filling the body and attaching new joints")
+    ap.add_argument("--attach", choices=["skin", "skin_metric", "metric"], default=None,
+                    help="uniform mode: how a new joint picks its parent bone (default: skin for euclid, skin_metric "
+                    "otherwise; see above)")
     ap.add_argument("--connect_tol", type=float, default=1e-4,
                     help="a child whose head is this close to its parent's tail is a connected chain")
     args = ap.parse_args()
@@ -182,10 +239,42 @@ def main():
     if args.mode == "uniform":
         from scipy.spatial import cKDTree
         info["gap_before"] = round(float(cKDTree(J0).query(pts)[0].max() / scale), 4)
-        new = farthest_points(np.asarray(joints), pts, s)
-        vtree = cKDTree(verts)
-        par = [nearest_piece(p, joints, tails, first, last, driving_bone(p, vtree, skin_idx, skin_w, n0))
-               for p in new]
+        attach = args.attach or ("skin" if args.metric == "euclid" else "skin_metric")
+        if attach == "skin_metric" and args.metric == "euclid":
+            attach = "skin"
+        info["metric"], info["attach"] = args.metric, attach
+        graph = None
+        if args.metric == "euclid":
+            new = farthest_points(np.asarray(joints), pts, s)
+        else:
+            from animamimic.rigops.distance import inbody_graph, surface_graph
+            if args.metric == "inbody":
+                graph = inbody_graph(np.c_[tet["verts"], np.ones(len(tet["verts"]))] @ M, tet["tets"])
+                samples = np.arange(len(graph.pos))
+                new, gap = farthest_points_graph(graph, np.asarray(joints), s, samples, lambda i: graph.pos[i].copy())
+            else:
+                graph = surface_graph(d["vertices"], d["faces"])
+                node = graph.place(pts)
+                depth = cKDTree(graph.pos).query(pts)[0]  # distance of each inside point to the surface
+                deepest = {}
+                for i in np.argsort(depth):  # the deepest inside point under each surface node wins
+                    deepest[int(node[i])] = pts[i]
+                samples = np.asarray(sorted(deepest))
+                new, gap = farthest_points_graph(graph, np.asarray(joints), s, samples, lambda i: deepest[int(i)].copy())
+            info["gap_after_metric"] = round(gap / scale, 4)
+        n_orig = len(joints)
+        if attach == "skin":
+            vtree = cKDTree(verts)
+            par = [nearest_piece(p, joints, tails, first, last, driving_bone(p, vtree, skin_idx, skin_w, n0))
+                   for p in new]
+        elif attach == "skin_metric":
+            vert_nodes = graph.place(verts[:, :3])
+            par = [nearest_piece(p, joints, tails, first, last,
+                                 driving_bone_graph(p, graph, vert_nodes, verts, skin_idx, skin_w, n0)) for p in new]
+        elif graph is None:  # euclid metric, attach to the nearest original piece in a straight line
+            par = [nearest_piece(p, joints, tails, {0: 0}, {0: n_orig - 1}, 0) for p in new]
+        else:
+            par = [nearest_piece_graph(graph, p, joints, tails, n_orig) for p in new]
         for i, (p, k) in enumerate(zip(new, par)):
             direction = p - joints[k]
             direction = direction / max(np.linalg.norm(direction), 1e-9)
