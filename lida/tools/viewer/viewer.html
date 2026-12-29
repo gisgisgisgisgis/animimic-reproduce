@@ -432,14 +432,17 @@ async function start() {
   const pick = $("pick");
   models.forEach((m, i) => pick.append(new Option(m.name, String(i))));
   $("pickGroup").hidden = models.length < 2;
-  const want = new URLSearchParams(location.search).get("model");
-  const first = Math.max(0, models.findIndex((m) => m.name === want));
+  // which model: #name (as the site's links give it) or ?model=name
+  const want = () => decodeURIComponent(location.hash.slice(1)) || new URLSearchParams(location.search).get("model");
+  const pickName = (n) => Math.max(0, models.findIndex((m) => m.name === n));
+  const first = pickName(want());
   pick.value = String(first);
   pick.onchange = () => {
     const m = models[+pick.value];
-    history.replaceState(null, "", "?model=" + encodeURIComponent(m.name));
+    try { history.replaceState(null, "", "#" + encodeURIComponent(m.name)); } catch (e) { /* sandboxed */ }
     load(m);
   };
+  addEventListener("hashchange", () => { const i = pickName(want()); if (String(i) !== pick.value) { pick.value = String(i); load(models[i]); } });
   load(models[first]);
 }
 start();

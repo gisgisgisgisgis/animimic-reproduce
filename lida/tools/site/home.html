@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rig 實驗結果</title>
+<meta name="claude:search" content="The home page of a results website for rig experiments: a list of comparison pages, each comparing several ways of rigging an animal fitted to a video, with links to its videos, scores and 3D rig viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;800&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#eceef2);--mute:light-dark(#5b6170,#9aa1b0);--line:light-dark(#e3e5ea,#262b35);--card:light-dark(#f5f6f8,#161a22);--blue:#0a5cff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,"Noto Sans TC",system-ui,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:0 16px 64px}
+header{border-top:10px solid var(--blue);padding:24px 0 10px}
+h1{font:800 clamp(28px,4.4vw,44px)/1.1 Figtree,"Noto Sans TC",sans-serif;margin:0 0 8px}
+p{max-width:75ch;margin:6px 0}
+.mute{color:var(--mute);font-size:14px}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;margin-top:18px}
+a.card{display:block;background:var(--card);border-radius:10px;padding:16px 18px;color:inherit;text-decoration:none;border-left:6px solid var(--blue)}
+a.card:hover,a.card:focus-visible{outline:2px solid var(--blue)}
+.card b{font-size:19px;display:block;line-height:1.3}
+.card .runs{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:8px;font-size:13px}
+.card .runs span{background:var(--bg);border-radius:4px;padding:1px 7px}
+.links{display:flex;gap:16px;margin-top:10px;font-size:14px}
+.links a{color:var(--blue)}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Rig 實驗結果</h1>
+<p>每一頁比較同一段影片上的幾種 rig 做法：同步影片（原視角和新視角）、數值表與長條圖、Stage 1 loss 曲線，以及可轉動的 3D rig。</p>
+<p class="mute" id="count"></p>
+</header>
+<div class="list" id="list"></div>
+</main>
+<script>
+{
+const DATA = /*DATA*/null;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+document.getElementById("count").textContent = `${DATA.pages.length} 頁，最新的在前面。`;
+document.getElementById("list").innerHTML = DATA.pages.map(p => `<div><a class="card" href="${encodeURIComponent(p.page)}/index.html"><b>${esc(p.title)}</b>
+  ${p.note ? `<p class="mute">${esc(p.note)}</p>` : ""}
+  <div class="runs">${p.items.map(i => `<span>${esc(i.label)}${i.joints != null ? " · " + i.joints : ""}</span>`).join("")}</div>
+  <p class="mute">更新於 ${esc(p.built)}</p></a>
+  <div class="links"><a href="${encodeURIComponent(p.page)}/index.html">比較頁</a><a href="${encodeURIComponent(p.page)}/3d/index.html">3D</a></div></div>`).join("");
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# Camel A-E (scripts/davis, run by hand on gpu9 before the runner): the quick loss-based rig cut against UniRig,
+# a uniform dense rig and cutting by motion. Build: python scripts/site.py build SITE configs/site/camel_ae.yaml
+page: camel_ae
+title: 駱駝：依 loss 切 rig vs UniRig、均勻加密、依動作量切
+note: 同一段駱駝影片、同一個 3D 模型，只換 rig 的做法。D 從 108 個關節開始，每輪凍結影片 loss 幾乎不變的關節，再切就變差時停下。
+items:
+  - name: unirig43
+    label: A UniRig 原始
+    desc: UniRig 的骨架，不加不切
+    run: ~/animimic-davis/camel/runs/unirig43
+    seq: ~/animimic-davis/camel/seq_unirig
+    views: ~/animimic-davis/camel/nv/unirig43/compare_views
+    scores: [~/animimic-davis/camel/compare/unirig43.json, ~/animimic-davis/camel/nv/unirig43/nv_vbench.json, ~/animimic-davis/camel/nv/unirig43/nv_vlm.json]
+  - name: uniform109
+    label: B 均勻加密 108
+    desc: 在身體裡均勻長到 108 個關節，全部保留
+    run: ~/animimic-davis/camel/runs/uniform109
+    seq: ~/animimic-davis/camel/seq_uniform
+    views: ~/animimic-davis/camel/nv/uniform109/compare_views
+    scores: [~/animimic-davis/camel/compare/uniform109.json, ~/animimic-davis/camel/nv/uniform109/nv_vbench.json, ~/animimic-davis/camel/nv/uniform109/nv_vlm.json]
+  - name: motion43
+    label: C 依動作量切到 43
+    desc: 從 B 開始，切掉動得最少的關節
+    run: ~/animimic-davis/camel/runs/motion43
+    seq: ~/animimic-davis/camel/seq_uniform
+    views: ~/animimic-davis/camel/nv/motion43/compare_views
+    scores: [~/animimic-davis/camel/compare/motion43.json, ~/animimic-davis/camel/nv/motion43/nv_vbench.json, ~/animimic-davis/camel/nv/motion43/nv_vlm.json]
+  - name: loss
+    label: D 依 loss 切
+    desc: 從 B 開始，影片 loss 幾乎不變才切；自己停下
+    run: ~/animimic-davis/camel/runs/loss
+    seq: ~/animimic-davis/camel/seq_uniform
+    views: ~/animimic-davis/camel/nv/loss/compare_views
+    scores: [~/animimic-davis/camel/compare/loss.json, ~/animimic-davis/camel/nv/loss/nv_vbench.json, ~/animimic-davis/camel/nv/loss/nv_vlm.json]
+  - name: motion60
+    label: E 依動作量切到 60
+    desc: 和 D 同樣 60 個關節，用動作量挑（對照）
+    run: ~/animimic-davis/camel/runs/motion60
+    seq: ~/animimic-davis/camel/seq_uniform
+    views: ~/animimic-davis/camel/nv/motion60/compare_views
+    scores: [~/animimic-davis/camel/compare/motion60.json, ~/animimic-davis/camel/nv/motion60/nv_vbench.json, ~/animimic-davis/camel/nv/motion60/nv_vlm.json]

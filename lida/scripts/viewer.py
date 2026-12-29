@@ -48,14 +48,17 @@ def fps_of(folder):
     return None
 
 
-def prepare(spec, motion=True, fps=None, cache=None):
-    """One model: {name, glb path, meta}."""
+def prepare(spec, motion=True, fps=None, cache=None, seq=None):
+    """One model: {name, glb path, meta}. `seq`: the folder with rigged.glb when it is not the run folder itself
+    (runs made outside the runner keep stage1.npz and the rig apart)."""
     name, _, path = spec.rpartition("=") if "=" in spec else ("", "", spec)
     p = Path(path).expanduser()
     if p.is_dir():
-        folder, glb = p, p / "rigged.glb"
+        folder = p
+        seq = Path(seq).expanduser() if seq else p
+        glb = seq / "rigged.glb"
         if not glb.exists():
-            raise SystemExit(f"{p}: no rigged.glb")
+            raise SystemExit(f"{seq}: no rigged.glb")
     else:
         folder, glb = p.parent, p
     name = name or (p.name if p.is_dir() else p.stem)
@@ -77,9 +80,9 @@ def prepare(spec, motion=True, fps=None, cache=None):
             meta["frozen"] = [n for n, f in zip(names, d["frozen"]) if f]
         if motion and "r6d" in d:
             T = d["r6d"].shape[0]
-            rate = fps or fps_of(folder) or 10.0
+            rate = fps or fps_of(folder) or fps_of(seq) or 10.0
             out = Path(cache) / f"{name}.glb"
-            subprocess.run([sys.executable, str(ROOT / "scripts" / "export_animated_glb.py"), "--seq", str(folder),
+            subprocess.run([sys.executable, str(ROOT / "scripts" / "export_animated_glb.py"), "--seq", str(seq),
                             "--stage1", str(npz), "--duration", str((T - 1) / rate), "--out", str(out)],
                            check=True, stdout=subprocess.DEVNULL)
             glb = out

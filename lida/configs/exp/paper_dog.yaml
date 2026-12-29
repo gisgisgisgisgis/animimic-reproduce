@@ -19,3 +19,7 @@ variants:
   growcut_original:  {stage1.merge_by: growcut, stage1.merge_at: 500, stage1.grow_from: original}
   growcut_all:       {stage1.merge_by: growcut, stage1.merge_at: 1500, stage1.grow_from: all}
   motion_same_count: {stage1.merge_at: 1500, stage1.merge_to: {ref: loss_cut/stage1, key: joints_left}}
+site:
+  title: 狗：UniRig 原始骨架 vs 依影片 loss 長出、切掉的 rig
+  note: AnimaMimic 專案頁的小狗（張嘴、甩耳朵、搖尾巴）。unirig 是原本的做法；其他從身體內均勻加密的 rig 開始，依影片 loss 切（loss_cut）或邊切邊長（growcut）；motion_same_count 用動作量切到和 loss_cut 一樣多的關節作為對照。
+  labels: {unirig: UniRig 原始（舊做法）, dense_inbody: 身體內均勻加密, loss_cut: 依 loss 切, growcut_original: 長切（從 UniRig 長）, growcut_all: 長切（從全部開始）, motion_same_count: 依動作量切（同關節數）}
