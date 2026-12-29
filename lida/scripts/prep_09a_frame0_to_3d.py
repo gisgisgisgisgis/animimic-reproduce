@@ -1,4 +1,5 @@
-"""Reconstruct a mesh from the first frame of an existing video with Hunyuan3D-2 (shape only).
+"""Reconstruct a mesh from one frame of an existing video with Hunyuan3D-2 (shape only): the first frame, or
+--ref_frame k = frame k of the frames the pipeline keeps (prep_02_import_video.py --num_frames; animamimic/refframe.py).
 
 For videos that come without their 3D asset, such as the paper's reference videos. The paper's assets
 were themselves image-to-3D outputs (Meshy, Tripo), so this follows the same route with an open model.
@@ -21,6 +22,10 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from PIL import Image  # noqa: E402
 from scipy import ndimage  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from animamimic import refframe  # noqa: E402
+from animamimic.refframe import picked_frames  # noqa: E402
 
 
 def white_background_mask(frame, threshold=15.0):
@@ -48,13 +53,20 @@ def main():
     ap.add_argument("--faces", type=int, default=40000, help="decimate to this many faces")
     ap.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cuda")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--ref_frame", type=int, default=0, help="make the mesh from this frame (index among the "
+                    "--num_frames frames kept by prep_02_import_video.py); frame0.png is then that frame")
+    ap.add_argument("--num_frames", type=int, default=32, help="as prep_02_import_video.py --num_frames")
     ap.add_argument("--mask", default=None, help="frame-0 mask PNG to use instead of the white-background threshold "
                                                   "(e.g. a real video's segmentation)")
     args = ap.parse_args()
 
     seq = Path(args.seq)
     seq.mkdir(parents=True, exist_ok=True)
-    frame = next(iter(imageio.get_reader(args.video).iter_data()))[..., :3]
+    video = [f for f in imageio.get_reader(args.video).iter_data()]
+    vf = int(picked_frames(len(video), args.num_frames)[args.ref_frame])
+    frame = video[vf][..., :3]
+    refframe.write(seq, args.ref_frame, vf, args.num_frames)
+    print(f"reference frame {args.ref_frame} (video frame {vf} of {len(video)})")
     if args.mask:
         mask = np.asarray(Image.open(args.mask).convert("L").resize((frame.shape[1], frame.shape[0]))) > 127
     else:

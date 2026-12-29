@@ -111,12 +111,16 @@ def davis_clip(ctx):
 ShapeSkip = ("method", "model", "multi_mode")
 
 
-@step("shape", gpu_mib=16000, replaces=("shape.obj",))
+@step("shape", gpu_mib=16000, replaces=("shape.obj", "ref_frame.json"))
 def shape(ctx):
-    """Frame 0 -> rest mesh. method: hunyuan (Hunyuan3D-2) | trellis2 | trellis2_multi (TRELLIS.2 conditioned on all
-    frames, multi_mode concat or mean)."""
+    """One frame -> rest mesh. method: hunyuan (Hunyuan3D-2) | trellis2 | trellis2_multi (TRELLIS.2 conditioned on all
+    frames, multi_mode concat or mean). ref_frame: make the mesh from this frame (index among the frames step's
+    num_frames, which must match num_frames here; hunyuan only); fit, bake, masks and tracks then use it as the
+    reference frame (animamimic/refframe.py)."""
     s, d = ctx.s, str(ctx.dir)
     method = s.get("method", "hunyuan")
+    if s.get("ref_frame") and method != "hunyuan":
+        raise SystemExit("shape.ref_frame: only method hunyuan so far")
     if method == "hunyuan":
         mask = ["--mask", f"{d}/frame0_mask.png"] if (ctx.dir / "frame0_mask.png").exists() else []
         return [[ctx.py(), "scripts/prep_09a_frame0_to_3d.py", "--video", f"{d}/input_video.mp4", *mask,
@@ -133,7 +137,8 @@ def shape(ctx):
             [ctx.py(), "scripts/util/seq_tools.py", "frame0_rgba", d],
             Cmd([ctx.py("trellis2"), "scripts/remote/trellis2_frame0_shape.py", "--code", ctx.repo("trellis2"),
                  "--weights", ctx.repo("trellis2_weights"), "--image", f"{d}/frame0_rgba.png", *extra,
-                 "--out", f"{d}/shape_trellis2_raw.obj", *ctx.args(s, skip=ShapeSkip)], env),
+                 "--out", f"{d}/shape_trellis2_raw.obj",
+                 *ctx.args(s, skip=ShapeSkip + ("ref_frame", "num_frames"))], env),
             [ctx.py(), "scripts/real/watertight_from_voxels.py", "--mesh", f"{d}/shape_trellis2_raw.obj",
              "--out", f"{d}/shape_trellis2_watertight.obj", "--res", "512", "--mode", "visibility"],
             [ctx.py(), "scripts/real/trellis2_shape_to_seq.py", "--raw", f"{d}/shape_trellis2_watertight.obj",
@@ -144,7 +149,8 @@ def shape(ctx):
 
 @step("fit", gpu_mib=6000, replaces=("input.glb", "camera.json", "reference_mask.png"))
 def fit(ctx):
-    """Place the mesh so the camera sees it as in frame 0 (fov fitted), and the 512 px reference mask."""
+    """Place the mesh so the camera sees it as in the reference frame (frame0.png: frame 0 or shape.ref_frame; fov
+    fitted), and the 512 px reference mask."""
     d = str(ctx.dir)
     return [[ctx.py(), "scripts/prep_09b_fit_frame0.py", "--seq", d, "--device", "cuda", *ctx.args(ctx.s)],
             [ctx.py(), "scripts/util/seq_tools.py", "reference_mask", d]]
@@ -245,8 +251,12 @@ def frames(ctx):
 
 @step("tracks", gpu_mib=12000, replaces=("tracks.npz",))
 def tracks(ctx):
-    """2D point tracks from frame 0. method: alltracker | cowtracker."""
+    """2D point tracks from the reference frame (frame 0 or shape.ref_frame). method: alltracker | cowtracker
+    (cowtracker: frame 0 only)."""
     method = ctx.s.get("method", "alltracker")
+    if method == "cowtracker" and (ctx.dir / "ref_frame.json").exists() and \
+            json.load(open(ctx.dir / "ref_frame.json"))["frame"]:
+        raise SystemExit("tracks.method cowtracker tracks from frame 0 only; shape.ref_frame needs alltracker")
     if method not in ("alltracker", "cowtracker"):
         raise SystemExit(f"tracks.method {method!r}: alltracker or cowtracker")
     return [[ctx.py(), f"scripts/prep_05_{method}.py", "--seq", str(ctx.dir), "--repo", ctx.repo(method),

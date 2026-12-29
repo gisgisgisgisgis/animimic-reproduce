@@ -16,6 +16,10 @@ def main():
     args = ap.parse_args()
 
     seq = Path(args.seq)
+    ref = seq / "ref_frame.json"
+    if ref.exists() and json.load(open(ref))["num_frames"] != args.num_frames:
+        raise SystemExit(f"{ref} counts frames out of {json.load(open(ref))['num_frames']}, not --num_frames "
+                         f"{args.num_frames}: give the shape step the same num_frames")
     size = json.load(open(seq / "camera.json"))["image_size"]
     # The ffmpeg reader reports an infinite length, so list(reader) raises MemoryError.
     frames = [f for f in imageio.get_reader(args.video).iter_data()]

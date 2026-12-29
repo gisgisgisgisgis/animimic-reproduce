@@ -1,0 +1,27 @@
+# Which frame should the rest mesh come from? A rig can close what the mesh has open (a mouth, legs apart) but cannot
+# open what it has shut. So make a mesh from frames spread over the clip and see which explains the whole video best.
+# Same pipeline as paper_dog's unirig variant; only shape.ref_frame changes (rest_f00 is paper_dog/unirig itself).
+#   python scripts/run.py configs/exp/paper_dog_rest.yaml -m gpu9
+#   python scripts/site.py build SITE configs/exp/paper_dog_rest.yaml -m gpu9
+base: ../base.yaml
+name: paper_dog_rest
+inputs:
+  dog: {steps: {video: {path: ~/animimic-davis/paper_refs/4_ref.mp4}}}
+steps: [video, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, arap, eval, nvmetrics]
+fit: {fit_fov: true}
+frames: {masks: sam2}
+nvmetrics: {animal: dog, prompt: "a puppy walks, opens its mouth, flaps its ears and wags its tail"}
+densify: {mode: none, metric: inbody, spacing: 0.08}
+variants:
+  rest_f00: {}
+  rest_f04: {shape.ref_frame: 4}
+  rest_f08: {shape.ref_frame: 8}
+  rest_f12: {shape.ref_frame: 12}
+  rest_f16: {shape.ref_frame: 16}
+  rest_f20: {shape.ref_frame: 20}
+  rest_f24: {shape.ref_frame: 24}
+  rest_f28: {shape.ref_frame: 28}
+site:
+  title: 狗：從不同幀生成 rest mesh，哪一個最能解釋影片
+  note: 每個 run 用影片中不同的一幀（f00 = 第 0 幀）生成 mesh，其餘流程相同（UniRig 骨架、Stage 1 3000 步、ARAP）。張嘴、耳朵展開的幀生成的 mesh，才有機會讓嘴巴打開。
+  labels: {rest_f00: 第 0 幀（原本）, rest_f04: 第 4 幀, rest_f08: 第 8 幀, rest_f12: 第 12 幀, rest_f16: 第 16 幀, rest_f20: 第 20 幀, rest_f24: 第 24 幀, rest_f28: 第 28 幀}

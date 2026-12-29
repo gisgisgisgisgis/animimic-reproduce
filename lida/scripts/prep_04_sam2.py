@@ -1,4 +1,5 @@
-"""Propagate the rendered first-frame mask through the video with SAM2. Run in the `animamimic-prep` env."""
+"""Propagate the rendered reference-frame mask (frame 0 unless <seq>/ref_frame.json says) through the video with SAM2,
+forward and backward. Run in the `animamimic-prep` env."""
 import argparse
 import contextlib
 import os
@@ -17,6 +18,7 @@ from sam2.sam2_video_predictor import SAM2VideoPredictor  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from animamimic.device import pick_device  # noqa: E402
+from animamimic.refframe import ref_frame  # noqa: E402
 
 
 def main():
@@ -41,12 +43,15 @@ def main():
         for i, p in enumerate(paths):
             Image.open(p).convert("RGB").save(Path(tmp) / f"{i:05d}.jpg", quality=95)
         state = predictor.init_state(video_path=tmp)
-        predictor.add_new_mask(state, frame_idx=0, obj_id=1, mask=first)
-        count = 0
-        for frame, _, logits in predictor.propagate_in_video(state):
-            mask = (logits[0, 0] > 0.0).cpu().numpy()
-            imageio.imwrite(out / f"{frame:05d}.png", (mask * 255).astype(np.uint8))
-            count += 1
+        ref = ref_frame(seq)
+        predictor.add_new_mask(state, frame_idx=ref, obj_id=1, mask=first)
+        done = set()
+        for reverse in ([False, True] if ref > 0 else [False]):
+            for frame, _, logits in predictor.propagate_in_video(state, start_frame_idx=ref, reverse=reverse):
+                mask = (logits[0, 0] > 0.0).cpu().numpy()
+                imageio.imwrite(out / f"{frame:05d}.png", (mask * 255).astype(np.uint8))
+                done.add(frame)
+        count = len(done)
     print(f"Wrote {count} masks to {out}")
 
 
