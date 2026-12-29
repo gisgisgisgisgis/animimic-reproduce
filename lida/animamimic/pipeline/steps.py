@@ -222,12 +222,13 @@ def agent_rig(ctx):
 
 # ---- video supervision ------------------------------------------------------------------------------------------------
 
-@step("frames", gpu_mib=2000, replaces=("frames", "masks", "camera.json", "reference.png"))
+@step("frames", gpu_mib=2000, version=2, replaces=("frames", "masks", "reference.png"))
 def frames(ctx):
     """The reference view and the video frames at the camera's size. masks: rgba (the clip's own alpha, e.g. DAVIS
     annotation) | sam2."""
     d = str(ctx.dir)
-    cmds = [[ctx.py(), "scripts/prep_01_render_view.py", "--seq", d, "--keep_camera"],
+    cmds = [own("camera.json", "reference_mask.png"),  # prep_01 reads the fitted camera and writes it back
+            [ctx.py(), "scripts/prep_01_render_view.py", "--seq", d, "--keep_camera"],
             [ctx.py(), "scripts/prep_02_import_video.py", "--seq", d, "--video", f"{d}/input_video.mp4",
              *ctx.args(ctx.s, skip=("masks",))]]
     if ctx.s.get("masks", "rgba") == "rgba":
@@ -359,6 +360,18 @@ def remove_view_entry(path):
         path.unlink()
     elif path.is_dir():
         shutil.rmtree(path)
+
+
+def own(*names):
+    """A command that turns linked files of the view into the step's own copies, for commands that read a file and
+    write it back (the linked originals are read-only)."""
+    def go(ctx):
+        for n in names:
+            p = ctx.dir / n
+            if p.is_symlink():
+                replace_file(p.resolve(), p)
+    go.__name__ = "own " + " ".join(names)
+    return go
 
 
 def replace_file(src, dst):
