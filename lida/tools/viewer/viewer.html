@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rig viewer</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;600&display=swap">
+<style>
+:root {
+  --bg: #f3f4f6; --panel: #ffffff; --fg: #1d2025; --muted: #626a74; --line: #dde0e4;
+  --accent: #b4462b; --live: #d6402a; --frozen: #8a9099; --sel: #1f6fd6;
+  --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #16181b; --panel: #1f2226; --fg: #e8e9eb; --muted: #9aa2ab; --line: #33373d; --accent: #e07a5a; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--font); }
+#app { display: grid; grid-template-columns: 300px 1fr; height: 100%; }
+#side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+#side header { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+#side h1 { font-size: 16px; margin: 0 0 4px; word-break: break-all; }
+#info { color: var(--muted); font-size: 12px; }
+.group { padding: 10px 16px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.group h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0; letter-spacing: .04em; }
+label.row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+input[type=range] { width: 100%; }
+select, button { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+button { cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+#play { min-width: 64px; }
+.anim { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
+#frameLabel { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; min-width: 56px; text-align: right; }
+#joints { flex: 1; overflow: auto; min-height: 0; padding: 4px 0 12px; }
+#jointFilter { margin: 6px 16px 4px; width: calc(100% - 32px); padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+.joint { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; padding: 2px 16px; cursor: pointer; font-size: 12px; }
+.joint:hover { background: var(--bg); }
+.joint.sel { background: color-mix(in srgb, var(--sel) 16%, transparent); }
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+.joint .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
+#view { position: relative; min-width: 0; }
+#view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px; pointer-events: none; }
+#drop { position: absolute; inset: 0; display: none; place-items: center; background: color-mix(in srgb, var(--sel) 12%, transparent);
+        border: 2px dashed var(--sel); font-size: 18px; }
+#drop.on { display: grid; }
+#empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 24px; }
+#tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+       padding: 4px 8px; font-size: 12px; display: none; white-space: nowrap; }
+.legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+@media (max-width: 760px) { #app { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } #side { order: 2; border-right: 0; border-top: 1px solid var(--line); } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <header>
+      <h1 id="title">Rig viewer</h1>
+      <div id="info">拖一個 .glb 進來，或用 scripts/viewer.py 開啟</div>
+    </header>
+    <div class="group" id="pickGroup" hidden>
+      <h2>模型</h2>
+      <select id="pick" aria-label="選擇模型"></select>
+    </div>
+    <div class="group">
+      <h2>顯示</h2>
+      <label class="row"><input type="checkbox" id="showMesh" checked> 表面</label>
+      <label class="row"><input type="checkbox" id="showWeights"> 蒙皮權重上色</label>
+      <label class="row"><input type="checkbox" id="showWire"> 線框</label>
+      <label class="row"><input type="checkbox" id="showBones" checked> 骨架</label>
+      <label class="row"><input type="checkbox" id="showNames"> 關節名稱</label>
+      <label class="row" for="opacity">表面透明度</label>
+      <input type="range" id="opacity" min="0.05" max="1" step="0.05" value="0.55" aria-label="表面透明度">
+      <div class="legend" id="legend" hidden><span style="--c: var(--live)">活的關節</span><span style="--c: var(--frozen)">被切掉（凍結）</span></div>
+    </div>
+    <div class="group" id="animGroup" hidden>
+      <h2>動畫</h2>
+      <div class="anim">
+        <button id="play" type="button">暫停</button>
+        <input type="range" id="frame" min="0" max="1000" value="0" aria-label="時間">
+        <span id="frameLabel">0.00 s</span>
+      </div>
+    </div>
+    <input id="jointFilter" type="search" placeholder="搜尋關節" aria-label="搜尋關節">
+    <div id="joints" role="list"></div>
+  </aside>
+  <main id="view">
+    <div id="empty">把 rigged.glb 拖到這裡</div>
+    <div id="drop">放開以開啟</div>
+    <div id="tip"></div>
+    <div id="hint">左鍵旋轉 · 右鍵平移 · 滾輪縮放 · 點關節看名稱</div>
+  </main>
+</div>
+<script id="embedded" type="application/json">null</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+// Data: either embedded by scripts/viewer.py export ({models: [{name, glb (base64), meta}]}), or a server index
+// (scripts/viewer.py serve: /index.json -> [{name, url, meta}]), or a dropped file.
+// meta (optional): {frozen: [joint names], info: "text", joints_left: n}
+const $ = (id) => document.getElementById(id);
+const view = $("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.001, 100);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(2, 3, 2);
+scene.add(sun);
+
+const css = getComputedStyle(document.documentElement);
+const colLive = new THREE.Color(css.getPropertyValue("--live").trim());
+const colFrozen = new THREE.Color(css.getPropertyValue("--frozen").trim());
+const colSel = new THREE.Color(css.getPropertyValue("--sel").trim());
+
+let state = null;  // {root, meshes, bones, jointObjs, mixer, action, duration, frozen:Set, size}
+const clock = new THREE.Clock();
+let playing = true;
+
+function resize() {
+  const r = view.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / Math.max(r.height, 1);
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(view);
+
+function jointColor(i, n) { return new THREE.Color().setHSL((i * 0.618034) % 1, 0.65, 0.55); }
+
+function clear() {
+  if (!state) return;
+  scene.remove(state.root, state.jointGroup, state.lineObj);
+  state.root.traverse((o) => { o.geometry?.dispose?.(); });
+  state = null;
+  $("joints").innerHTML = "";
+}
+
+function labelSprite(text) {
+  const c = document.createElement("canvas");
+  const ctx = c.getContext("2d");
+  ctx.font = "28px sans-serif";
+  c.width = Math.ceil(ctx.measureText(text).width) + 16; c.height = 40;
+  ctx.font = "28px sans-serif";
+  ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#111"; ctx.fillText(text, 8, 29);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+  s.userData.aspect = c.width / c.height;
+  s.renderOrder = 1000;
+  return s;
+}
+
+async function load(model) {
+  clear();
+  $("empty").hidden = true;
+  $("title").textContent = model.name;
+  $("info").textContent = "載入中…";
+  const loader = new GLTFLoader();
+  let gltf;
+  try {
+    if (model.glb) {
+      const bin = Uint8Array.from(atob(model.glb), (ch) => ch.charCodeAt(0));
+      gltf = await loader.parseAsync(bin.buffer, "");
+    } else if (model.file) {
+      gltf = await loader.parseAsync(await model.file.arrayBuffer(), "");
+    } else {
+      gltf = await loader.loadAsync(model.url);
+    }
+  } catch (e) {
+    $("info").textContent = "讀不了這個檔案：" + e.message;
+    return;
+  }
+  const meta = model.meta || {};
+  const root = gltf.scene;
+  scene.add(root);
+  const meshes = [];
+  root.traverse((o) => { if (o.isSkinnedMesh || o.isMesh) meshes.push(o); });
+  const skinned = meshes.find((m) => m.isSkinnedMesh);
+  const bones = skinned ? skinned.skeleton.bones : [];
+  const frozen = new Set(meta.frozen || []);
+
+  // Size from the rest geometry, then frame the camera.
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root, true);
+  const size = box.getSize(new THREE.Vector3()).length() || 1;
+  const center = box.getCenter(new THREE.Vector3());
+  controls.target.copy(center);
+  camera.position.copy(center).add(new THREE.Vector3(0.15, 0.25, 1).normalize().multiplyScalar(size * 1.6));
+  camera.near = size / 1000; camera.far = size * 100; camera.updateProjectionMatrix();
+
+  // Materials: keep the original (texture) and a weight-colored copy per mesh.
+  for (const m of meshes) {
+    const orig = m.material;
+    orig.transparent = true;
+    orig.depthWrite = true;
+    const g = m.geometry;
+    let weightMat = null;
+    if (m.isSkinnedMesh && g.attributes.skinIndex) {
+      const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = si.count;
+      const colors = new Float32Array(n * 3);
+      const tmp = new THREE.Color();
+      for (let v = 0; v < n; v++) {
+        let r = 0, gg = 0, b = 0;
+        for (let k = 0; k < si.itemSize; k++) {
+          const w = sw.getComponent(v, k);
+          if (!w) continue;
+          tmp.copy(jointColor(si.getComponent(v, k), bones.length));
+          r += w * tmp.r; gg += w * tmp.g; b += w * tmp.b;
+        }
+        colors.set([r, gg, b], v * 3);
+      }
+      g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      weightMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
+    }
+    m.userData.mats = { orig, weight: weightMat };
+  }
+
+  // Joints: spheres drawn on top, bones as lines from parent to child.
+  const jointGroup = new THREE.Group();
+  const r = size * 0.006;
+  const jointObjs = bones.map((bone, i) => {
+    const live = !frozen.has(bone.name);
+    const s = new THREE.Mesh(new THREE.SphereGeometry(live ? r : r * 0.7, 12, 8),
+      new THREE.MeshBasicMaterial({ color: live ? colLive : colFrozen, depthTest: false, transparent: true }));
+    s.renderOrder = 999;
+    s.userData = { i, bone, live };
+    const label = labelSprite(bone.name);
+    label.scale.set(size * 0.02 * label.userData.aspect, size * 0.02, 1);
+    label.visible = false;
+    jointGroup.add(s, label);
+    return { sphere: s, label };
+  });
+  scene.add(jointGroup);
+  const lineGeo = new THREE.BufferGeometry();
+  const pairs = bones.map((b, i) => [bones.indexOf(b.parent), i]).filter(([p]) => p >= 0);
+  lineGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pairs.length * 6), 3));
+  const lineCol = new Float32Array(pairs.length * 6);
+  pairs.forEach(([p, i], k) => { const c = frozen.has(bones[i].name) ? colFrozen : colLive; lineCol.set([c.r, c.g, c.b, c.r, c.g, c.b], k * 6); });
+  lineGeo.setAttribute("color", new THREE.BufferAttribute(lineCol, 3));
+  const lineObj = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true }));
+  lineObj.renderOrder = 998;
+  lineObj.frustumCulled = false;
+  scene.add(lineObj);
+
+  // Animation
+  let mixer = null, action = null, duration = 0;
+  if (gltf.animations.length) {
+    mixer = new THREE.AnimationMixer(root);
+    action = mixer.clipAction(gltf.animations[0]);
+    action.play();
+    duration = gltf.animations[0].duration;
+  }
+  $("animGroup").hidden = !mixer;
+  $("legend").hidden = frozen.size === 0;
+
+  // Dominant-vertex counts per joint, for the list.
+  const owned = new Array(bones.length).fill(0);
+  if (skinned) {
+    const si = skinned.geometry.attributes.skinIndex, sw = skinned.geometry.attributes.skinWeight;
+    for (let v = 0; v < si.count; v++) {
+      let best = 0, bj = 0;
+      for (let k = 0; k < si.itemSize; k++) { const w = sw.getComponent(v, k); if (w > best) { best = w; bj = si.getComponent(v, k); } }
+      owned[bj]++;
+    }
+  }
+  const verts = meshes.reduce((a, m) => a + m.geometry.attributes.position.count, 0);
+  const live = bones.filter((b) => !frozen.has(b.name)).length;
+  $("info").textContent = `${bones.length} 個關節` + (frozen.size ? `（活的 ${live}、切掉 ${frozen.size}）` : "") +
+    ` · ${verts.toLocaleString()} 個頂點` + (duration ? ` · 動畫 ${duration.toFixed(2)} s` : "") + (meta.info ? ` · ${meta.info}` : "");
+
+  const list = $("joints");
+  bones.forEach((b, i) => {
+    const row = document.createElement("div");
+    row.className = "joint"; row.role = "listitem"; row.tabIndex = 0;
+    const isLive = !frozen.has(b.name);
+    const parent = bones.indexOf(b.parent);
+    row.innerHTML = `<span class="dot" style="background:${(isLive ? colLive : colFrozen).getStyle()}"></span>` +
+      `<span></span><span class="meta"></span>`;
+    row.children[1].textContent = `${i} ${b.name}`;
+    row.children[2].textContent = `${owned[i]} 頂點`;
+    row.title = `parent: ${parent >= 0 ? bones[parent].name : "（根）"}`;
+    row.onclick = () => select(i);
+    row.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } };
+    list.append(row);
+  });
+  state = { root, meshes, bones, jointObjs, jointGroup, lineObj, pairs, mixer, action, duration, frozen, size, sel: -1 };
+  applyDisplay();
+}
+
+function select(i) {
+  if (!state) return;
+  state.sel = state.sel === i ? -1 : i;
+  [...$("joints").children].forEach((row, k) => row.classList.toggle("sel", k === state.sel));
+  state.jointObjs.forEach(({ sphere }, k) => {
+    sphere.material.color.copy(k === state.sel ? colSel : (sphere.userData.live ? colLive : colFrozen));
+    sphere.scale.setScalar(k === state.sel ? 1.8 : 1);
+  });
+  if (state.sel >= 0) $("joints").children[state.sel].scrollIntoView({ block: "nearest" });
+}
+
+function applyDisplay() {
+  if (!state) return;
+  const op = parseFloat($("opacity").value);
+  for (const m of state.meshes) {
+    const { orig, weight } = m.userData.mats;
+    m.material = $("showWeights").checked && weight ? weight : orig;
+    m.material.opacity = op;
+    m.material.depthWrite = op > 0.95;
+    m.material.wireframe = $("showWire").checked;
+    m.visible = $("showMesh").checked;
+  }
+  const bonesOn = $("showBones").checked;
+  state.lineObj.visible = bonesOn;
+  state.jointObjs.forEach(({ sphere, label }) => { sphere.visible = bonesOn; label.visible = bonesOn && $("showNames").checked; });
+}
+["showMesh", "showWeights", "showWire", "showBones", "showNames", "opacity"].forEach((id) => $(id).addEventListener("input", applyDisplay));
+
+$("jointFilter").addEventListener("input", (e) => {
+  const q = e.target.value.toLowerCase();
+  [...$("joints").children].forEach((row) => { row.hidden = q && !row.textContent.toLowerCase().includes(q); });
+});
+
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "暫停" : "播放"; };
+$("frame").addEventListener("input", (e) => {
+  if (!state?.mixer) return;
+  playing = false; $("play").textContent = "播放";
+  state.mixer.setTime(parseFloat(e.target.value) / 1000 * state.duration);
+});
+
+// Click a joint sphere to select it; hover shows its name.
+const ray = new THREE.Raycaster();
+function pickAt(ev) {
+  if (!state || !$("showBones").checked) return -1;
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
+  const hit = ray.intersectObjects(state.jointObjs.map((j) => j.sphere))[0];
+  return hit ? hit.object.userData.i : -1;
+}
+let down = null;
+renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4) { const i = pickAt(e); if (i >= 0) select(i); }
+  down = null;
+});
+renderer.domElement.addEventListener("pointermove", (e) => {
+  const i = pickAt(e), tip = $("tip");
+  if (i < 0) { tip.style.display = "none"; return; }
+  const b = state.bones[i];
+  tip.textContent = `${i} ${b.name}${state.frozen.has(b.name) ? "（切掉）" : ""}`;
+  const r = view.getBoundingClientRect();
+  tip.style.left = `${e.clientX - r.left + 12}px`; tip.style.top = `${e.clientY - r.top + 12}px`; tip.style.display = "block";
+});
+
+// Drag and drop a .glb
+view.addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("on"); });
+view.addEventListener("dragleave", () => $("drop").classList.remove("on"));
+view.addEventListener("drop", (e) => {
+  e.preventDefault(); $("drop").classList.remove("on");
+  const f = e.dataTransfer.files[0];
+  if (f) load({ name: f.name, file: f });
+});
+
+const tmpV = new THREE.Vector3();
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = clock.getDelta();
+  if (state) {
+    if (state.mixer && playing) {
+      state.mixer.update(dt);
+      $("frame").value = String(Math.round((state.mixer.time % state.duration) / state.duration * 1000));
+    }
+    if (state.mixer) $("frameLabel").textContent = `${(state.mixer.time % state.duration).toFixed(2)} s`;
+    state.root.updateMatrixWorld(true);
+    state.jointObjs.forEach(({ sphere, label }, i) => {
+      state.bones[i].getWorldPosition(tmpV);
+      sphere.position.copy(tmpV);
+      label.position.copy(tmpV).add(new THREE.Vector3(0, state.size * 0.015, 0));
+    });
+    const pos = state.lineObj.geometry.attributes.position;
+    state.pairs.forEach(([p, i], k) => {
+      state.bones[p].getWorldPosition(tmpV); pos.setXYZ(2 * k, tmpV.x, tmpV.y, tmpV.z);
+      state.bones[i].getWorldPosition(tmpV); pos.setXYZ(2 * k + 1, tmpV.x, tmpV.y, tmpV.z);
+    });
+    pos.needsUpdate = true;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+resize();
+tick();
+
+// Start: embedded models, or the server's index, or wait for a drop.
+const embedded = JSON.parse($("embedded").textContent);
+async function start() {
+  let models = embedded?.models;
+  if (!models && location.protocol.startsWith("http")) {
+    try { const r = await fetch("index.json"); if (r.ok) models = await r.json(); } catch (e) { /* no server index */ }
+  }
+  if (!models?.length) return;
+  const pick = $("pick");
+  models.forEach((m, i) => pick.append(new Option(m.name, String(i))));
+  $("pickGroup").hidden = models.length < 2;
+  const want = new URLSearchParams(location.search).get("model");
+  const first = Math.max(0, models.findIndex((m) => m.name === want));
+  pick.value = String(first);
+  pick.onchange = () => {
+    const m = models[+pick.value];
+    history.replaceState(null, "", "?model=" + encodeURIComponent(m.name));
+    load(m);
+  };
+  load(models[first]);
+}
+start();
+</script>
+</body>
+</html>
