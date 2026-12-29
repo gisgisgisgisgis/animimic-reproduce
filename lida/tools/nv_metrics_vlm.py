@@ -102,7 +102,7 @@ def main():
 
     if not args.no_vlm:
         from transformers import AutoModelForImageTextToText, AutoProcessor
-        model = AutoModelForImageTextToText.from_pretrained(args.vlm, torch_dtype=torch.bfloat16).to(device).eval()
+        model = AutoModelForImageTextToText.from_pretrained(args.vlm, dtype=torch.bfloat16).to(device).eval()
         proc = AutoProcessor.from_pretrained(args.vlm)
         prompt = PROMPT.format(animal=args.animal)
         for (m, v), frames in renders.items():
