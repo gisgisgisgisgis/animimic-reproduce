@@ -1,0 +1,32 @@
+# Default settings of every step: the settings of the DAVIS and camel results (scripts/davis/step.sh,
+# scripts/remote/run_stage1.sh). An experiment names this file as `base` and changes only what it tests.
+# Every key under a step is passed to its script as --key value (true = flag, false/null = left out), except the
+# keys the step itself reads (method, mode, metric, masks, refine, python, gpu_mib, skip).
+
+steps: [davis_clip, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, arap, eval]
+
+davis_clip: {num_frames: 32, stride: 2}
+shape: {method: hunyuan, subfolder: hunyuan3d-dit-v2-0, octree_resolution: 512, faces: 60000}
+fit: {fit_fov: true}
+frames: {masks: rgba}
+tracks: {method: alltracker}
+tet: {}
+densify: {mode: none}          # none | split | uniform; uniform also takes metric: euclid | geodesic | inbody
+bake: {}
+stage1:
+  backend: raster
+  image_size: 384
+  sigma: 1.0e-5
+  batch_frames: 4
+  depth_norm: per_frame
+  skin_smooth: 30
+  seed: 0
+  iters: 3000
+  w_rigid: 10
+  trans_max: 0.01
+  w_reg: 1000
+legfix: {occluder: none, refine: {seed: 0, occluder: none, safe_shape: true, smooth_lambda: 300}}
+arap: {lam: 0.01}
+stage2: {stage2_iters: [10, 10], backend: raster, image_size: 384, sigma: 1.0e-5, batch_frames: 4,
+         depth_norm: per_frame, skin_smooth: 30, seed: 0}
+eval: {}

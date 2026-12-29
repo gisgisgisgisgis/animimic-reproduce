@@ -1,0 +1,5 @@
+# This laptop (no GPU): only for --dry plans and the CPU steps' smoke tests.
+work: ../.cache/pipeline-work
+cpu_only: true
+max_jobs: 2
+python: {main: ../.venv/bin/python}

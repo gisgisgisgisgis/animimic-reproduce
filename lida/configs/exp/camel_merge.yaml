@@ -1,0 +1,14 @@
+# Cut the rig by the video loss vs by surface motion, on our camel (ActionMesh DAVIS clip, 16 frames, Hunyuan3D-2,
+# UniRig 40 joints). Same as the first run_camel.sh experiment (2026-12-29).
+base: ../base.yaml
+name: camel_merge
+inputs:
+  camel: {steps: {import: {path: ~/animimic-lida/official-camel/seq}}}
+steps: [import, tet, densify, bake, stage1, arap, eval]
+densify: {mode: uniform, metric: euclid, spacing: 0.08}
+variants:
+  unirig:   {densify.mode: none}
+  uniform:  {}
+  motion43: {stage1.merge_at: 1500, stage1.merge_to: 43}
+  loss:     {stage1.merge_at: 1500, stage1.merge_by: loss}
+  motionN:  {stage1.merge_at: 1500, stage1.merge_to: {ref: loss/stage1, key: joints_left}}

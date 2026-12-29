@@ -1,0 +1,330 @@
+"""The pipeline's steps. Each step runs in its own folder, which starts as a view of the previous step's folder (real
+folders, symlinked files) and adds or replaces files: so every existing script that takes `--seq <folder>` works
+unchanged, and two variants share every step up to the first one whose settings differ.
+
+To add a step: write a function `def name(ctx) -> list` returning the commands (argv lists, `Cmd`s with extra
+environment, or python callables taking ctx), decorate it with @step, and list it in a config's `steps`.
+ctx.s is the step's settings from the config; ctx.args(ctx.s, ...) turns settings into `--key value` flags, so a new
+script flag needs no change here. A step is left out of a chain when its settings say `skip: true` or its skip_if says so (`densify: {mode: none}`).
+"""
+import json
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+STEPS = {}
+
+
+@dataclass
+class Step:
+    name: str
+    fn: object
+    gpu_mib: int = 0  # free GPU memory the step needs; 0 = CPU only
+    replaces: tuple = ()  # files or folders of the previous view that the step rewrites
+    result: str = None  # json file other variants can read values from ({ref: variant/step, key: ...})
+    version: int = 1  # bump to invalidate cached outputs after changing what the step does
+    skip_if: object = None  # settings -> True when the step does nothing (left out of the chain and its hash)
+
+
+@dataclass
+class Cmd:
+    argv: list
+    env: dict = field(default_factory=dict)
+
+
+def step(name, **kw):
+    def deco(fn):
+        STEPS[name] = Step(name, fn, **kw)
+        return fn
+    return deco
+
+
+COMMON_RESERVED = ("python", "gpu_mib", "skip", "version", "env")
+
+
+class Ctx:
+    def __init__(self, dir, settings, machine, input_name, code):
+        self.dir, self.s, self.m, self.input, self.code = Path(dir), settings, machine, input_name, Path(code)
+
+    def py(self, env="main"):
+        return str(Path(self.m["python"][self.s.get("python", env) if env == "main" else env]).expanduser())
+
+    def repo(self, name):
+        try:
+            return str(Path(self.m["repos"][name]).expanduser())
+        except KeyError:
+            raise SystemExit(f"machine config has no repos.{name}") from None
+
+    def data(self, name):
+        return str(Path(self.m["data"][name]).expanduser())
+
+    def args(self, settings, skip=()):
+        """{'iters': 3000, 'fit_fov': True, 'off': False, 'stage2_iters': [10, 10]} -> --iters 3000 --fit_fov
+        --stage2_iters 10 10. Reserved and None values are left out."""
+        out = []
+        for k, v in settings.items():
+            if k in skip or k in COMMON_RESERVED or v is None or v is False:
+                continue
+            if v is True:
+                out.append(f"--{k}")
+            elif isinstance(v, (list, tuple)):
+                out += [f"--{k}", *map(str, v)]
+            else:
+                out += [f"--{k}", str(v)]
+        return out
+
+
+# ---- sources --------------------------------------------------------------------------------------------------------
+
+@step("import", version=1)
+def import_seq(ctx):
+    """Start from an existing sequence folder (files are linked, not copied)."""
+    src = Path(ctx.s["path"]).expanduser().resolve()
+
+    def go(ctx):
+        link_tree(src, ctx.dir)
+    return [go]
+
+
+@step("davis_clip")
+def davis_clip(ctx):
+    """DAVIS 2017 clip -> square crop, white background, masks from the annotation (scripts/davis/prep_davis.py)."""
+    return [[ctx.py(), "scripts/davis/prep_davis.py", "--davis", ctx.data("davis"), "--name", ctx.s.get("name", ctx.input),
+             "--seq", str(ctx.dir), *ctx.args(ctx.s, skip=("name",))]]
+
+
+# ---- mesh and camera ------------------------------------------------------------------------------------------------
+
+ShapeSkip = ("method", "model", "multi_mode")
+
+
+@step("shape", gpu_mib=16000, replaces=("shape.obj",))
+def shape(ctx):
+    """Frame 0 -> rest mesh. method: hunyuan (Hunyuan3D-2) | trellis2 | trellis2_multi (TRELLIS.2 conditioned on all
+    frames, multi_mode concat or mean)."""
+    s, d = ctx.s, str(ctx.dir)
+    method = s.get("method", "hunyuan")
+    if method == "hunyuan":
+        return [[ctx.py(), "scripts/prep_09a_frame0_to_3d.py", "--video", f"{d}/input_video.mp4", "--mask",
+                 f"{d}/frame0_mask.png", "--seq", d, "--repo", ctx.repo("hunyuan3d"), "--model", s.get("model") or
+                 ctx.m.get("models", {}).get("hunyuan3d", "tencent/Hunyuan3D-2"), "--device", "cuda",
+                 *ctx.args(s, skip=ShapeSkip)]]
+    if method in ("trellis2", "trellis2_multi"):
+        extra = []
+        if method == "trellis2_multi":
+            frames = sorted((ctx.dir / "rgba").glob("*.png"))[1:]
+            extra = ["--extra_images", *map(str, frames), "--multi_mode", s.get("multi_mode", "concat")]
+        env = {"ATTN_BACKEND": "xformers", "SPARSE_ATTN_BACKEND": "xformers"}
+        return [
+            [ctx.py(), "scripts/util/seq_tools.py", "frame0_rgba", d],
+            Cmd([ctx.py("trellis2"), "scripts/remote/trellis2_frame0_shape.py", "--code", ctx.repo("trellis2"),
+                 "--weights", ctx.repo("trellis2_weights"), "--image", f"{d}/frame0_rgba.png", *extra,
+                 "--out", f"{d}/shape_trellis2_raw.obj", *ctx.args(s, skip=ShapeSkip)], env),
+            [ctx.py(), "scripts/real/watertight_from_voxels.py", "--mesh", f"{d}/shape_trellis2_raw.obj",
+             "--out", f"{d}/shape_trellis2_watertight.obj", "--res", "512", "--mode", "visibility"],
+            [ctx.py(), "scripts/real/trellis2_shape_to_seq.py", "--raw", f"{d}/shape_trellis2_watertight.obj",
+             "--seq", d, "--meshlab_python", ctx.py()],
+        ]
+    raise SystemExit(f"shape.method {method!r}: hunyuan, trellis2 or trellis2_multi")
+
+
+@step("fit", gpu_mib=6000, replaces=("input.glb", "camera.json", "reference_mask.png"))
+def fit(ctx):
+    """Place the mesh so the camera sees it as in frame 0 (fov fitted), and the 512 px reference mask."""
+    d = str(ctx.dir)
+    return [[ctx.py(), "scripts/prep_09b_fit_frame0.py", "--seq", d, "--device", "cuda", *ctx.args(ctx.s)],
+            [ctx.py(), "scripts/util/seq_tools.py", "reference_mask", d]]
+
+
+# ---- rig ------------------------------------------------------------------------------------------------------------
+
+@step("unirig", gpu_mib=12000, replaces=("rigged.glb", "skeleton.fbx", "skin.fbx", "input_baked.glb", "skeleton"))
+def unirig(ctx):
+    d = str(ctx.dir)
+    venv_bin = str(Path(ctx.py("unirig")).parent)
+
+    def check(ctx):
+        if not (ctx.dir / "rigged.glb").stat().st_size:
+            raise RuntimeError("UniRig wrote no rigged.glb (its launch scripts hide errors, e.g. CUDA OOM)")
+    return [Cmd(["bash", "scripts/prep_00_unirig.sh", ctx.repo("unirig"), f"{d}/input.glb", d],
+                {"PATH": venv_bin + ":{PATH}"}), check]
+
+
+@step("densify", gpu_mib=8000, replaces=("skin.fbx",), skip_if=lambda s: s.get("mode", "none") == "none")
+def densify(ctx):
+    """Add joints to UniRig's skeleton, then let UniRig predict the skin of the denser skeleton.
+    mode: none | split (--cuts) | uniform (--spacing; metric euclid | geodesic | inbody, see scripts/densify_skeleton.py)."""
+    s, d = ctx.s, str(ctx.dir)
+    mode = s.get("mode", "none")
+    if mode == "none":
+        return None
+    src = ctx.dir / "skeleton" / "raw_data.npz"
+
+    def keep_source(ctx):  # the source rig, kept for the alignment check and for skin lookups
+        (ctx.dir / "skeleton").mkdir(exist_ok=True)
+        for f in ("rigged.glb", "skeleton/raw_data.npz"):
+            p = ctx.dir / f
+            q = ctx.dir / (f.replace("/", "_") + ".before_densify")
+            shutil.copyfile(p, q)
+            p.unlink()
+    rig_py = ctx.py("unirig")
+    return [
+        keep_source,
+        [ctx.py(), "scripts/densify_skeleton.py", "--mode", mode, "--metric", s.get("metric", "euclid"),
+         "--rig_glb", f"{d}/rigged.glb.before_densify", "--tet", f"{d}/tet.npz",
+         "--src", f"{d}/skeleton_raw_data.npz.before_densify", "--dst", str(src),
+         *ctx.args(s, skip=("mode", "metric"))],
+        Cmd([rig_py, "run.py", "--task=configs/task/quick_inference_unirig_skin.yaml", "--seed=12345",
+             f"--input={d}/skeleton.fbx", f"--output={d}/skin.fbx", "--npz_dir=tmp", "--data_name=raw_data.npz"],
+            {"__cwd__": ctx.repo("unirig")}),
+        Cmd([rig_py, "-m", "src.inference.merge", "--require_suffix=obj,fbx,FBX,dae,glb,gltf,vrm", "--num_runs=1",
+             "--id=0", f"--source={d}/skin.fbx", f"--target={d}/input_baked.glb", f"--output={d}/rigged.glb"],
+            {"__cwd__": ctx.repo("unirig")}),
+        [ctx.py(), "tests/rig_alignment_check.py", f"{d}/rigged.glb.before_densify", f"{d}/rigged.glb"],
+    ]
+
+
+# ---- video supervision ------------------------------------------------------------------------------------------------
+
+@step("frames", gpu_mib=2000, replaces=("frames", "masks", "camera.json", "reference.png"))
+def frames(ctx):
+    """The reference view and the video frames at the camera's size. masks: rgba (the clip's own alpha, e.g. DAVIS
+    annotation) | sam2."""
+    d = str(ctx.dir)
+    cmds = [[ctx.py(), "scripts/prep_01_render_view.py", "--seq", d, "--keep_camera"],
+            [ctx.py(), "scripts/prep_02_import_video.py", "--seq", d, "--video", f"{d}/input_video.mp4",
+             *ctx.args(ctx.s, skip=("masks",))]]
+    if ctx.s.get("masks", "rgba") == "rgba":
+        cmds.append([ctx.py(), "scripts/util/seq_tools.py", "masks_from_rgba", d])
+    else:
+        cmds.append([ctx.py(), "scripts/prep_04_sam2.py", "--seq", d])
+    return cmds
+
+
+@step("tracks", gpu_mib=12000, replaces=("tracks.npz",))
+def tracks(ctx):
+    """2D point tracks from frame 0. method: alltracker | cowtracker."""
+    method = ctx.s.get("method", "alltracker")
+    if method not in ("alltracker", "cowtracker"):
+        raise SystemExit(f"tracks.method {method!r}: alltracker or cowtracker")
+    return [[ctx.py(), f"scripts/prep_05_{method}.py", "--seq", str(ctx.dir), "--repo", ctx.repo(method),
+             *(["--device", "cuda"] if method == "alltracker" else []), *ctx.args(ctx.s, skip=("method",))]]
+
+
+@step("depth", gpu_mib=12000, replaces=("depth.npz",))
+def depth(ctx):
+    """Monocular depth per frame (VGGT)."""
+    return [Cmd([ctx.py(), "scripts/prep_06_vggt.py", "--seq", str(ctx.dir), "--device", "cuda", *ctx.args(ctx.s)],
+                {"PYTHONPATH": ctx.repo("vggt"), **ctx.m.get("vggt_env", {})})]
+
+
+@step("tet", replaces=("tet.npz",))
+def tet(ctx):
+    return [[ctx.py(), "scripts/prep_07_tetmesh.py", "--seq", str(ctx.dir), *ctx.args(ctx.s)]]
+
+
+@step("bake", gpu_mib=4000, replaces=("texture_baked.png", "texture_baked.npz", "textured_rest.glb",
+                                      "texture_baked_check.png"))
+def bake(ctx):
+    return [[ctx.py(), "scripts/bake_texture.py", "--seq", str(ctx.dir), *ctx.args(ctx.s)]]
+
+
+# ---- fitting --------------------------------------------------------------------------------------------------------
+
+@step("stage1", gpu_mib=8000, replaces=("stage1.npz", "stage1.json", "stage1_vs_video.mp4"), result="stage1.json")
+def stage1(ctx):
+    d = str(ctx.dir)
+    return [[ctx.py(), "scripts/run_animamimic.py", "--seq", d, "--out", d, "--device", "cuda", *ctx.args(ctx.s)]]
+
+
+@step("legfix", gpu_mib=8000, replaces=("stage1.npz", "stage1.json", "rigged.glb", "camera.json", "legfix"))
+def legfix(ctx):
+    """Not in the paper: pose the legs whose tracks cannot be trusted by searching joint angles against the mask
+    (scripts/davis/limb_pose.py), then refine the rest shape with the legs fixed (refine_shape.py --limbs)."""
+    d, s = str(ctx.dir), ctx.s
+    refine = s.get("refine", {})
+
+    def promote(ctx):
+        """The refined rest mesh and its camera become the sequence's; the refined fit becomes stage1."""
+        src = ctx.dir / "legfix"
+        for f in ("rigged.glb", "camera.json"):
+            replace_file(src / "seq" / f, ctx.dir / f)
+        replace_file(src / "refine" / "stage1.npz", ctx.dir / "stage1.npz")
+        info = json.load(open(src / "refine" / "refine.json"))
+        before = json.load(open(src / "stage1.before_legfix.json"))
+        json.dump({**before, "legfix": info}, open(ctx.dir / "stage1.json", "w"), indent=1)
+
+    def keep(ctx):
+        (ctx.dir / "legfix").mkdir(exist_ok=True)
+        shutil.copyfile(ctx.dir / "stage1.json", ctx.dir / "legfix" / "stage1.before_legfix.json")
+    return [
+        keep,
+        [ctx.py(), "scripts/davis/limb_pose.py", "--seq", d, "--run", d, "--animal", ctx.input,
+         "--out", f"{d}/legfix/init", *ctx.args(s, skip=("refine",))],
+        [ctx.py(), "scripts/davis/refine_shape.py", "--seq", d, "--run", f"{d}/legfix/init",
+         "--limbs", f"{d}/legfix/init/limbs.npz", "--animal", ctx.input, "--out", f"{d}/legfix/refine",
+         "--out_seq", f"{d}/legfix/seq", *ctx.args({"occluder": s.get("occluder"), **refine})],
+        promote,
+    ]
+
+
+@step("arap", replaces=("stage1_arap.npz",))
+def arap(ctx):
+    d = str(ctx.dir)
+    return [[ctx.py(), "scripts/arap_refine.py", "--seq", d, "--result", f"{d}/stage1.npz",
+             "--out", f"{d}/stage1_arap.npz", *ctx.args(ctx.s)]]
+
+
+@step("stage2", gpu_mib=8000, replaces=("fem",))
+def stage2(ctx):
+    d, s = str(ctx.dir), dict(ctx.s)
+    crop = ctx.dir / "davis_crop.json"
+    if "fps" not in s and crop.exists():  # frame rate of the loaded frames
+        s["fps"] = json.load(open(crop))["fps"]
+    return [[ctx.py(), "scripts/run_animamimic.py", "--seq", d, "--out", f"{d}/fem", "--stage1_from",
+             f"{d}/stage1.npz", "--stage2", "--device", "cuda", *ctx.args(s)]]
+
+
+@step("eval", gpu_mib=4000, replaces=("eval",), result="eval/scores.json")
+def evaluate(ctx):
+    """Scores of every result in the folder (Stage 1, S1+ARAP, S1+FEM): SSIM, LPIPS, mask IoU in the input view,
+    surface stretch and jitter, and silhouettes from other views; plus the comparison video."""
+    d = str(ctx.dir)
+
+    def flatten(ctx):  # {method: {metric: value}} -> {"S1+ARAP/mask_iou": value, ...}
+        rep = json.load(open(ctx.dir / "eval" / "compare.json"))
+        flat = {f"{m}/{k}": v for m, row in rep.items() for k, v in row.items()}
+        json.dump(flat, open(ctx.dir / "eval" / "scores.json", "w"), indent=1, ensure_ascii=False)
+    return [lambda ctx: (ctx.dir / "eval").mkdir(exist_ok=True),
+            [ctx.py(), "scripts/davis/compare.py", "--seq", d, "--run", d, "--out", f"{d}/eval/compare",
+             *ctx.args(ctx.s)], flatten]
+
+
+# ---- helpers --------------------------------------------------------------------------------------------------------
+
+def link_tree(src, dst):
+    """dst mirrors src: real folders, every file a symlink to the real file behind src's entry."""
+    src, dst = Path(src), Path(dst)
+    dst.mkdir(parents=True, exist_ok=True)
+    for p in sorted(src.iterdir()):
+        if p.name.startswith("."):  # .step.json, .log, .failed of the previous step
+            continue
+        q = dst / p.name
+        if p.is_dir():
+            link_tree(p, q)
+        elif not q.exists():
+            q.symlink_to(p.resolve())
+
+
+def remove_view_entry(path):
+    """Remove a file or folder of the view without touching what its links point to."""
+    path = Path(path)
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
+def replace_file(src, dst):
+    remove_view_entry(dst)
+    shutil.copyfile(src, dst)
