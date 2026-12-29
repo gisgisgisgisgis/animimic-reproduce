@@ -156,7 +156,9 @@ class Runner:
 
     def key(self, occ, settings, prev_hash):
         st = STEPS[occ.step_id.split("@")[0]]
-        blob = json.dumps({"step": st.name, "v": st.version, "s": settings, "prev": prev_hash}, sort_keys=True)
+        # gpu_mib only says when the step may start, not what it computes
+        s = {k: v for k, v in settings.items() if k != "gpu_mib"}
+        blob = json.dumps({"step": st.name, "v": st.version, "s": s, "prev": prev_hash}, sort_keys=True)
         return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
     # ---- execution ----------------------------------------------------------------------------------------------
