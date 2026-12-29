@@ -150,7 +150,7 @@ def unirig(ctx):
                 {"PATH": venv_bin + ":{PATH}"}), check]
 
 
-@step("densify", gpu_mib=8000, replaces=("skin.fbx",), skip_if=lambda s: s.get("mode", "none") == "none")
+@step("densify", gpu_mib=8000, version=2, replaces=("skin.fbx",), skip_if=lambda s: s.get("mode", "none") == "none")
 def densify(ctx):
     """Add joints to UniRig's skeleton, then let UniRig predict the skin of the denser skeleton.
     mode: none | split (--cuts) | uniform (--spacing; metric euclid | geodesic | inbody, see scripts/densify_skeleton.py)."""
@@ -164,23 +164,22 @@ def densify(ctx):
     return [
         keep_source,
         [ctx.py(), "scripts/densify_skeleton.py", "--mode", mode, "--metric", s.get("metric", "euclid"),
-         "--rig_glb", f"{d}/rigged.glb.before_densify", "--tet", f"{d}/tet.npz",
-         "--src", f"{d}/skeleton_raw_data.npz.before_densify", "--dst", str(src),
+         "--rig_glb", f"{d}/rigged.before_densify.glb", "--tet", f"{d}/tet.npz",
+         "--src", f"{d}/skeleton_raw_data.before_densify.npz", "--dst", str(src),
          *ctx.args(s, skip=("mode", "metric"))],
         *unirig_skin(ctx, rig_py),
-        [ctx.py(), "tools/rig_alignment_check.py", f"{d}/rigged.glb.before_densify", f"{d}/rigged.glb"],
+        [ctx.py(), "tools/rig_alignment_check.py", f"{d}/rigged.before_densify.glb", f"{d}/rigged.glb"],
     ]
 
 
 def keep_source(ctx):
-    """Keep the current rig (rigged.glb, skeleton/raw_data.npz) as *.before_densify and take them out of the view, so
-    the next commands write new ones."""
+    """Keep the current rig as rigged.before_densify.glb and skeleton_raw_data.before_densify.npz (the extensions
+    matter to the readers) and take the originals out of the view, so the next commands write new ones."""
     (ctx.dir / "skeleton").mkdir(exist_ok=True)
-    for f in ("rigged.glb", "skeleton/raw_data.npz"):
-        p = ctx.dir / f
-        q = ctx.dir / (f.replace("/", "_") + ".before_densify")
-        shutil.copyfile(p, q)
-        p.unlink()
+    for f, q in (("rigged.glb", "rigged.before_densify.glb"),
+                 ("skeleton/raw_data.npz", "skeleton_raw_data.before_densify.npz")):
+        shutil.copyfile(ctx.dir / f, ctx.dir / q)
+        (ctx.dir / f).unlink()
 
 
 def unirig_skin(ctx, rig_py):
@@ -203,7 +202,7 @@ def agent_rig(ctx):
     d = str(ctx.dir)
     return [keep_source,
             [ctx.py(), "scripts/agent_rig.py", "--seq", d, "--out", f"{d}/skeleton/raw_data.npz",
-             "--src_npz", f"{d}/skeleton_raw_data.npz.before_densify", *ctx.args(ctx.s)],
+             "--src_npz", f"{d}/skeleton_raw_data.before_densify.npz", *ctx.args(ctx.s)],
             *unirig_skin(ctx, ctx.py("unirig"))]
 
 
