@@ -11,6 +11,7 @@ Runs with any python that has PyYAML; the steps run in the machine config's envi
 """
 import argparse
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -49,7 +50,7 @@ def main():
     m = load_machine(machine_path(args.machine))
     chains = plan(cfg, args.variants, args.inputs, args.until)
     r = Runner(cfg, m, jobs=args.jobs or m.get("max_jobs", 4), force=args.force, dry=args.dry,
-               gpu_ids=args.gpus or m.get("gpus"))
+               gpu_ids=args.gpus or m.get("gpus"), log=lambda *a: print(time.strftime("%H:%M:%S"), *a, flush=True))
     r.run(chains)
     text, ok = summary(chains)
     print(text)
