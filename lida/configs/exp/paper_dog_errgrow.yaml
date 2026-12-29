@@ -1,0 +1,25 @@
+# TODO 1+2 of 12/10: let the video decide where the rig grows. Fit UniRig's rig (Stage 1), find where the fit misses
+# the video (tracks, silhouette and colour, worst quarter of the frames), grow or split a bone there, let UniRig re-skin,
+# fit again. The dog opens its mouth, but UniRig's rig has no jaw: does a grown bone open it?
+#   python scripts/run.py configs/exp/paper_dog_errgrow.yaml -m gpu9
+# f00: the rest mesh from frame 0 (mouth shut, lips fused); f20: from frame 20 (mouth open, see paper_dog_rest).
+# g1 = one round of growth; base = the same rig without growth (the baseline, cached from paper_dog_rest).
+base: ../base.yaml
+name: paper_dog_errgrow
+inputs:
+  dog: {steps: {video: {path: ~/animimic-davis/paper_refs/4_ref.mp4}}}
+steps: [video, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, errgrow, stage1@g1, arap, eval,
+        nvmetrics]
+fit: {fit_fov: true}
+frames: {masks: sam2}
+nvmetrics: {animal: dog, prompt: "a puppy walks, opens its mouth, flaps its ears and wags its tail"}
+densify: {mode: none, metric: inbody, spacing: 0.08}
+errgrow: {max_new: 4, k_mad: 3, min_verts: 0.0005}
+variants:
+  f00_g1: {}
+  f20_base: {shape.ref_frame: 20, errgrow.skip: true, stage1@g1.skip: true}
+  f20_g1: {shape.ref_frame: 20}
+site:
+  title: 狗：依影片誤差長骨頭（UniRig 沒有下巴）
+  note: 先用 UniRig 的骨架 fit 影片，找出 fit 和影片差最多的區域（追蹤點、輪廓、顏色），在那裡長或切一根骨頭，UniRig 重新算 skin，再 fit 一次。
+  labels: {f00_g1: 第 0 幀 mesh + 長骨頭, f20_base: 第 20 幀 mesh（UniRig）, f20_g1: 第 20 幀 mesh + 長骨頭}

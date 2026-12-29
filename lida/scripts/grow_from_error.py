@@ -85,32 +85,93 @@ def vertex_error(seq, verts_t, top_frames, smooth_steps):
             d, near = cKDTree(ij).query(miss)
             np.maximum.at(e, near, d)
         sil[t] = torch.from_numpy(e).float()
-    per_frame = torch.maximum(track, sil)
+    geom = torch.maximum(track, sil)
+    color = color_error(seq, verts_t)
     k = max(1, int(round(top_frames * T)))
-    total = per_frame.topk(k, dim=0).values.mean(0)
-    return total, per_frame
+    return {"geom": geom.topk(k, dim=0).values.mean(0), "color": color.topk(k, dim=0).values.mean(0)}, \
+        {"geom": geom, "color": color}
 
 
-def regions(err, faces, V, abs_px, k_mad, min_verts):
+def color_error(seq, verts_t, chunk=4):
+    """(T, V): per frame, the mean |render - video| colour (0-1, channel mean) over the pixels where a face of the
+    vertex is the visible one. An open mouth is a few pixels of silhouette but a dark, pink patch where the render
+    shows a closed muzzle."""
+    from animamimic.render import PyTorch3DRenderer
+    dev = seq.rgb.device if torch.cuda.is_available() else torch.device("cpu")
+    r = PyTorch3DRenderer(seq.mesh, seq.camera, torch.device("cuda") if torch.cuda.is_available() else dev,
+                          faces_per_pixel=1)
+    T, V = verts_t.shape[:2]
+    faces = seq.mesh.faces
+    out = torch.zeros(T, V)
+    for s in range(0, T, chunk):
+        v = verts_t[s:s + chunk].to(r.device)
+        meshes = r.base.extend(v.shape[0]).update_padded(v)
+        frag = r.rasterizer(meshes)
+        rgb = r.phong(frag, meshes)[..., :3].cpu()
+        p2f = frag.pix_to_face[..., 0].cpu()  # packed: batch b's faces are offset by b * F
+        for b in range(v.shape[0]):
+            t = s + b
+            f = p2f[b]
+            ok = (f >= 0) & (seq.mask[t] > 0.5)
+            face = f[ok] - b * faces.shape[0]
+            e = (rgb[b][ok] - seq.rgb[t][ok]).abs().mean(-1)
+            acc, cnt = torch.zeros(V), torch.zeros(V)
+            for k in range(3):
+                acc.index_add_(0, faces[face, k], e)
+                cnt.index_add_(0, faces[face, k], torch.ones_like(e))
+            out[t] = torch.where(cnt > 0, acc / cnt.clamp_min(1), torch.zeros_like(acc))
+    return out
+
+
+def weld(verts, tol=1e-6):
+    """Vertex -> id shared by vertices at the same position (a glb splits the surface along UV seams)."""
+    q = np.round(np.asarray(verts) / tol).astype(np.int64)
+    _, inv = np.unique(q, axis=0, return_inverse=True)
+    return inv.reshape(-1)
+
+
+def robust_z(x):
+    """(x - median) / (1.4826 MAD) over the vertices with evidence (x > 0); 0 where there is none."""
+    seen = x[x > 0]
+    if not len(seen):
+        return np.zeros_like(x), 0.0, 0.0
+    med = float(np.median(seen))
+    mad = max(float(np.median(np.abs(seen - med))) * 1.4826, 1e-9)
+    return np.where(x > 0, (x - med) / mad, 0.0), med, mad
+
+
+def regions(err, faces, verts, floors, k_mad, min_verts):
+    """Connected regions of vertices where some signal is far above its typical value: robust z > k_mad and above
+    the signal's floor. Returns the regions (worst first, by summed score) and the per-vertex score (max z)."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
-    e = err.numpy()
-    med = float(np.median(e))
-    mad = float(np.median(np.abs(e - med))) * 1.4826
-    thr = max(abs_px, med + k_mad * mad)
-    hot = e > thr
-    f = faces.numpy()
+    stats, zs, hot = {}, [], None
+    for name, x in err.items():
+        x = x.numpy()
+        z, med, mad = robust_z(x)
+        h = (z > k_mad) & (x > floors[name])
+        stats[name] = {"median_seen": med, "mad_seen": mad, "seen": float((x > 0).mean()), "hot": int(h.sum())}
+        zs.append(z)
+        hot = h if hot is None else hot | h
+    score = np.max(zs, axis=0)
+    w = weld(verts)
+    n = w.max() + 1
+    hot_w = np.zeros(n, bool)
+    np.logical_or.at(hot_w, w, hot)
+    hot = hot_w[w]  # a welded vertex is hot if any of its copies is
+    f = w[faces.numpy()]
     ed = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
-    ed = ed[hot[ed[:, 0]] & hot[ed[:, 1]]]
-    g = coo_matrix((np.ones(len(ed)), (ed[:, 0], ed[:, 1])), shape=(V, V))
-    _, lab = connected_components(g, directed=False)
+    ed = ed[hot_w[ed[:, 0]] & hot_w[ed[:, 1]]]
+    g = coo_matrix((np.ones(len(ed)), (ed[:, 0], ed[:, 1])), shape=(n, n))
+    _, lab_w = connected_components(g, directed=False)
+    lab = lab_w[w]
     out = []
     for c in np.unique(lab[hot]):
         idx = np.where((lab == c) & hot)[0]
         if len(idx) >= min_verts:
             out.append(idx)
-    out.sort(key=lambda idx: -e[idx].sum())
-    return out, {"threshold_px": thr, "median_px": med, "mad_px": mad}
+    out.sort(key=lambda idx: -score[idx].sum())
+    return out, stats, score
 
 
 def main():
@@ -122,7 +183,8 @@ def main():
     ap.add_argument("--stage1", default=None, help="default <seq>/stage1.npz")
     ap.add_argument("--top_frames", type=float, default=0.25)
     ap.add_argument("--smooth_steps", type=int, default=10)
-    ap.add_argument("--abs_px", type=float, default=0.0, help="error floor in pixels; 0 = image size / 128")
+    ap.add_argument("--abs_px", type=float, default=0.0, help="geometry error floor in pixels; 0 = image size / 128")
+    ap.add_argument("--abs_color", type=float, default=0.08, help="colour error floor (0-1)")
     ap.add_argument("--k_mad", type=float, default=4.0)
     ap.add_argument("--min_verts", type=float, default=0.003, help="smallest region, fraction of the vertices")
     ap.add_argument("--max_new", type=int, default=2)
@@ -137,17 +199,19 @@ def main():
     seq.camera = seq.camera.to("cpu")
     for k in ("face", "bary", "xy", "visible"):
         setattr(seq.tracks, k, getattr(seq.tracks, k).cpu())
-    seq.mask = seq.mask.cpu()
+    seq.mask, seq.rgb = seq.mask.cpu(), seq.rgb.cpu()
     verts_t = torch.from_numpy(np.load(args.stage1 or seq_dir / "stage1.npz")["verts"]).float()
     V = verts_t.shape[1]
     size = seq.camera.image_size
     err, per_frame = vertex_error(seq, verts_t, args.top_frames, args.smooth_steps)
-    abs_px = args.abs_px or size / 128
-    regs, stats = regions(err, seq.mesh.faces, V, abs_px, args.k_mad, max(10, int(args.min_verts * V)))
+    floors = {"geom": args.abs_px or size / 128, "color": args.abs_color}
+    regs, stats, score = regions(err, seq.mesh.faces, seq.mesh.verts.numpy(), floors, args.k_mad,
+                                 max(10, int(args.min_verts * V)))
     out_dir = seq_dir / "grow"
     out_dir.mkdir(exist_ok=True)
     args.tag = args.tag or f"g{len(list(out_dir.glob('g*.json'))) + 1}"
-    np.savez(out_dir / f"{args.tag}_error.npz", err=err.numpy(), per_frame=per_frame.numpy().astype(np.float16))
+    np.savez(out_dir / f"{args.tag}_error.npz", score=score, **{k: v.numpy() for k, v in err.items()},
+             **{f"{k}_per_frame": v.numpy().astype(np.float16) for k, v in per_frame.items()})
 
     # skeleton in UniRig's frame
     from densify_skeleton import load_source_rig
@@ -162,7 +226,7 @@ def main():
     from scipy.spatial import cKDTree
     in_tree = cKDTree(inside)
     lo, hi = d["vertices"].min(0), d["vertices"].max(0)
-    e = err.numpy()
+    e = np.clip(score, 0, None)
     dom = skin_idx[np.arange(V), skin_w.argmax(1)]
 
     added, rows = [], []
@@ -206,9 +270,10 @@ def main():
         mats.append(m)
         names.append(f"grow_{args.tag}_{r}")
         added.append(k)
-        rows.append({"region": r, "verts": int(len(idx)), "error_sum": float(w.sum()), "error_mean_px": float(w.mean()),
+        rows.append({"region": r, "verts": int(len(idx)), "score_sum": float(w.sum()), "score_mean": float(w.mean()),
+                     **{f"{k}_mean": float(err[k].numpy()[idx].mean()) for k in err},
                      "bone": names[b], "kind": kind, "new_joint": names[-1], "u_on_bone": u})
-        print(f"region {r}: {len(idx)} verts, mean error {w.mean():.1f} px, bone {names[b]} -> {kind} ({names[-1]})")
+        print(f"region {r}: {len(idx)} verts, mean z {w.mean():.1f}, bone {names[b]} -> {kind} ({names[-1]})")
 
     # a parent must come before its children: reorder if a split re-parented earlier joints
     order, seen = [], set()
@@ -237,11 +302,10 @@ def main():
     if Path(args.dst).is_symlink():  # an earlier round's, linked into this step's folder read-only
         Path(args.dst).unlink()
     np.savez(args.dst, **d)
-    info = {"tag": args.tag, **stats, "regions": rows, "regions_found": len(regs), "joints_before": n0,
-            "joints_after": n, "error_px": {"median": float(np.median(e)), "p95": float(np.percentile(e, 95)),
-                                           "max": float(e.max())}}
+    info = {"tag": args.tag, "signals": stats, "floors": floors, "k_mad": args.k_mad, "regions": rows,
+            "regions_found": len(regs), "joints_before": n0, "joints_after": n}
     json.dump(info, open(out_dir / f"{args.tag}.json", "w"), indent=1)
-    save_picture(seq, verts_t, err, regs[:args.max_new], out_dir / f"{args.tag}_error.png")
+    save_picture(seq, verts_t, torch.from_numpy(np.clip(score, 0, None)), regs[:args.max_new], out_dir / f"{args.tag}_error.png")
     print(f"{n0} -> {n} joints; wrote {args.dst}")
 
 
