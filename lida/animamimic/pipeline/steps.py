@@ -192,12 +192,33 @@ def densify(ctx):
     ]
 
 
+@step("errgrow", gpu_mib=8000, replaces=("skin.fbx",))
+def errgrow(ctx):
+    """Grow or split bones where the last Stage 1 fit misses the video most (scripts/grow_from_error.py), then let
+    UniRig predict the skin of the grown skeleton. Put a stage1 after it; repeat as errgrow@g2, stage1@g2, ...
+    Settings: max_new, k_mad, abs_px, min_verts, top_frames, split_band (see the script)."""
+    d = str(ctx.dir)
+
+    def take_grown(ctx):
+        shutil.copyfile(ctx.dir / "grow" / "next_raw_data.npz", ctx.dir / "skeleton" / "raw_data.npz")
+    return [
+        [ctx.py(), "scripts/grow_from_error.py", "--seq", d, "--src", f"{d}/skeleton/raw_data.npz",
+         "--dst", f"{d}/grow/next_raw_data.npz", *ctx.args(ctx.s)],
+        keep_source,
+        take_grown,
+        *unirig_skin(ctx, ctx.py("unirig")),
+        [ctx.py(), "tools/rig_alignment_check.py", f"{d}/rigged.before_densify.glb", f"{d}/rigged.glb"],
+    ]
+
+
 def keep_source(ctx):
     """Keep the current rig as rigged.before_densify.glb and skeleton_raw_data.before_densify.npz (the extensions
     matter to the readers) and take the originals out of the view, so the next commands write new ones."""
     (ctx.dir / "skeleton").mkdir(exist_ok=True)
     for f, q in (("rigged.glb", "rigged.before_densify.glb"),
                  ("skeleton/raw_data.npz", "skeleton_raw_data.before_densify.npz")):
+        if (ctx.dir / q).exists() or (ctx.dir / q).is_symlink():  # an earlier round's (linked, read-only)
+            remove_view_entry(ctx.dir / q)
         shutil.copyfile(ctx.dir / f, ctx.dir / q)
         (ctx.dir / f).unlink()
 
