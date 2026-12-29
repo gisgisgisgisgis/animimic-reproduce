@@ -56,7 +56,8 @@ def main():
     for dim, (_, per_video) in raw.items():
         for r in per_video:
             m, v = names[Path(r["video_path"]).stem]
-            report.setdefault(m, {}).setdefault(v, {})[SHORT.get(dim, dim)] = round(float(r["video_results"]), 4)
+            x = float(r["video_results"]) / (100.0 if dim == "imaging_quality" else 1.0)  # MUSIQ is 0-100; the paper reports 0-1
+            report.setdefault(m, {}).setdefault(v, {})[SHORT.get(dim, dim)] = round(x, 4)
     print(json.dumps(report, indent=1, ensure_ascii=False))
     json.dump({"meta": {"prompt": args.prompt, "dimensions": args.dimensions}, "scores": report},
               open(args.out, "w"), indent=1, ensure_ascii=False)
