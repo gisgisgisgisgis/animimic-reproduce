@@ -9,8 +9,11 @@ frozen. No change to the skeleton or the skin is needed during fitting; `merged_
 Costs are measured on the posed surface, in units of the normalized mesh (longest side 1), so 0.005 is 0.5% of
 the model's size.
 """
+from dataclasses import dataclass
+
 import torch
 
+from .losses import point_positions
 from .rig import IDENTITY_6D, Rig, forward_kinematics, linear_blend_skinning
 
 
@@ -79,3 +82,75 @@ def merged_rig(rig: Rig, frozen):
     parents = [-1 if rig.parents[j] < 0 else new[live_parent(rig.parents, frozen, j)] for j in keep]
     remap = torch.tensor([new[owner[j]] for j in range(rig.num_joints)], device=rig.skin_idx.device)
     return Rig(rig.joints[keep], parents, remap[rig.skin_idx], rig.skin_w), keep
+
+
+# ---- Merging by the video loss (not by surface motion) ----------------------------------------------------------
+# The cost of merging joint j is how much the Stage 1 data terms (track, depth, mask, rgb, with the Stage 1 weights)
+# rise when j is frozen at the current fit, without refitting the other joints ("quick screen"; refitting would
+# let the rest compensate, so this overestimates the cost). The per-frame rise is summarized by the mean of its
+# top-k frames, so a joint that matters in only a few frames (a jaw that opens once) is not averaged away.
+# Joints the video cannot see cost about zero and are merged first; check other views (see the TODO list).
+
+
+@dataclass
+class VideoTerms:
+    renderer: object
+    faces: torch.Tensor
+    camera: object
+    tracks: object
+    z_target: torch.Tensor  # (T, N) or None
+    mask: torch.Tensor  # (T, H, W)
+    rgb: torch.Tensor  # (T, H, W, 3)
+    w: dict  # weights of track, depth, mask, rgb
+    depth_mode: str = "points"
+
+
+@torch.no_grad()
+def frame_video_loss(verts, vt: VideoTerms, chunk=4):
+    """The Stage 1 data terms of every frame, weighted as in Stage 1. verts: (T, V, 3). Returns (T,)."""
+    tr = vt.tracks
+    xy, z = vt.camera.project(point_positions(verts, vt.faces, tr.face, tr.bary))
+    vis = tr.visible.to(verts.dtype)
+    count = vis.sum(1).clamp_min(1.0)
+    err = (xy - tr.xy).norm(dim=-1) / vt.camera.image_size
+    total = vt.w["track"] * (err * vis).sum(1) / count
+    if vt.z_target is not None and vt.w.get("depth", 0) > 0:
+        dz = (z - vt.z_target) * vis
+        if vt.depth_mode == "mean":
+            total = total + vt.w["depth"] * (dz.sum(1) / count).abs()
+        else:
+            total = total + vt.w["depth"] * dz.abs().sum(1) / count
+    for s in range(0, verts.shape[0], chunk):
+        rgb, mask = vt.renderer(verts[s:s + chunk])
+        total[s:s + chunk] += vt.w["mask"] * (mask - vt.mask[s:s + chunk]).abs().flatten(1).mean(1)
+        if rgb is not None:
+            total[s:s + chunk] += vt.w["rgb"] * (rgb - vt.rgb[s:s + chunk]).abs().flatten(1).mean(1)
+    return total
+
+
+def topk_mean(x, k):
+    return x.topk(min(max(int(k), 1), x.numel())).values.mean()
+
+
+@torch.no_grad()
+def loss_merge_costs(rig: Rig, verts, r6d, t, frozen, candidates, vt: VideoTerms, base, topk):
+    """For every candidate joint: the rise of the per-frame video loss when it is frozen too (top-k frame mean)."""
+    costs = {}
+    for j in candidates:
+        f = frozen.clone()
+        f[j] = True
+        costs[j] = float(topk_mean(frame_video_loss(posed(rig, verts, r6d, t, f), vt) - base, topk))
+    return costs
+
+
+def pick_batch(costs, parents, tau, max_n):
+    """Cheapest joints with cost < tau, at most max_n, never a joint together with its parent (their costs were
+    measured one at a time, so a chain merged at once could cost much more than either)."""
+    picked = []
+    for j in sorted(costs, key=costs.get):
+        if costs[j] >= tau or len(picked) >= max_n:
+            break
+        if parents[j] in picked or any(parents[p] == j for p in picked):
+            continue
+        picked.append(j)
+    return picked
