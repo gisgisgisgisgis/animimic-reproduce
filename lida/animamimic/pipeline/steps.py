@@ -164,7 +164,7 @@ def unirig(ctx):
                 {"PATH": venv_bin + ":{PATH}"}), check]
 
 
-@step("densify", gpu_mib=8000, version=2, replaces=("skin.fbx",), skip_if=lambda s: s.get("mode", "none") == "none")
+@step("densify", gpu_mib=8000, version=3, replaces=("skin.fbx",), skip_if=lambda s: s.get("mode", "none") == "none")
 def densify(ctx):
     """Add joints to UniRig's skeleton, then let UniRig predict the skin of the denser skeleton.
     mode: none | split (--cuts) | uniform (--spacing; metric euclid | geodesic | inbody, see scripts/densify_skeleton.py)."""
@@ -199,7 +199,12 @@ def keep_source(ctx):
 def unirig_skin(ctx, rig_py):
     """UniRig's skin model on <dir>/skeleton/raw_data.npz, merged onto the mesh -> <dir>/rigged.glb."""
     d = str(ctx.dir)
+
+    def clear(ctx):  # UniRig writes its skin prediction next to the skeleton; a linked (read-only) old one is in the way
+        for f in (ctx.dir / "skeleton").glob("predict_skin*"):
+            remove_view_entry(f)
     return [
+        clear,
         Cmd([rig_py, "run.py", "--task=configs/task/quick_inference_unirig_skin.yaml", "--seed=12345",
              f"--input={d}/skeleton.fbx", f"--output={d}/skin.fbx", "--npz_dir=tmp", "--data_name=raw_data.npz"],
             {"__cwd__": ctx.repo("unirig")}),
@@ -209,7 +214,7 @@ def unirig_skin(ctx, rig_py):
     ]
 
 
-@step("agent_rig", gpu_mib=4000, replaces=("skin.fbx",))
+@step("agent_rig", gpu_mib=4000, version=2, replaces=("skin.fbx",))
 def agent_rig(ctx):
     """Baseline: Claude places the skeleton by looking at renders (scripts/agent_rig.py), UniRig predicts its skin.
     Settings: model, effort, max_turns. Needs credentials for the Claude API in the environment."""
