@@ -1,6 +1,6 @@
 # The puppy from the AnimaMimic project page (static/videos/comparison/4_ref.mp4): opens its mouth, flaps its ears
-# and wags its tail, none of which UniRig's skeleton may cover. First: get the 3D asset (mesh, camera, UniRig rig).
-#   python scripts/run.py configs/exp/paper_dog.yaml -m gpu9 --until unirig
+# and wags its tail, none of which UniRig's skeleton may cover. Compares UniRig as it is with the rigs grown and cut by the video loss.
+#   python scripts/run.py configs/exp/paper_dog.yaml -m gpu9
 base: ../base.yaml
 name: paper_dog
 inputs:
@@ -8,5 +8,13 @@ inputs:
 steps: [video, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, arap, eval]
 fit: {fit_fov: true}
 frames: {masks: sam2}
+densify: {mode: uniform, metric: inbody, spacing: 0.08}
 variants:
-  unirig: {}
+  # the way before (lida): UniRig's skeleton as it is
+  unirig:            {densify.mode: none}
+  # new: a denser in-body rig, then cut (loss) or cut and grow back (growcut) by the video loss
+  dense_inbody:      {}
+  loss_cut:          {stage1.merge_by: loss, stage1.merge_at: 1500}
+  growcut_original:  {stage1.merge_by: growcut, stage1.merge_at: 500, stage1.grow_from: original}
+  growcut_all:       {stage1.merge_by: growcut, stage1.merge_at: 1500, stage1.grow_from: all}
+  motion_same_count: {stage1.merge_at: 1500, stage1.merge_to: {ref: loss_cut/stage1, key: joints_left}}
