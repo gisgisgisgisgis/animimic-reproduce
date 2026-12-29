@@ -11,7 +11,7 @@ repos:
   alltracker: ~/animimic-reproduce/third_party/alltracker
   vggt: ~/animimic-reproduce/third_party/vggt
 models:
-  hunyuan3d: ~/animimic-lida/hf/hub/models--tencent--Hunyuan3D-2/snapshots/9cd649ba6913f7a852e3286bad86bfa9a2d83dcf
+  hunyuan3d: tencent/Hunyuan3D-2  # from HF_HOME (~/animimic-lida/hf), as the DAVIS scripts did
 data:
   davis: ~/animimic-davis/davis/DAVIS
 env:

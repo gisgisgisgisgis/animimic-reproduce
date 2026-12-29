@@ -330,11 +330,16 @@ def load_machine(path):
             raise SystemExit(f"machine config {path} has no {k}")
     base = Path(path).resolve().parent
 
-    def place(v):  # relative paths are relative to the machine file
-        return v if v.startswith(("/", "~")) else str((base / v).resolve())
+    def place(v, hub_ids=False):  # ~ expanded; relative paths are relative to the machine file
+        if v.startswith("~"):
+            return str(Path(v).expanduser())
+        if v.startswith("/") or (hub_ids and not v.startswith(".")):  # a model may be a hub id, e.g. tencent/Hunyuan3D-2
+            return v
+        return str((base / v).resolve())
     m["work"] = place(m["work"])
     for sec in ("python", "repos", "data", "models"):
-        m[sec] = {k: place(v) if isinstance(v, str) and ("/" in v) else v for k, v in (m.get(sec) or {}).items()}
+        m[sec] = {k: place(v, sec == "models") if isinstance(v, str) and ("/" in v) else v
+                  for k, v in (m.get(sec) or {}).items()}
     return m
 
 
