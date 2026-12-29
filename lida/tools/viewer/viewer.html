@@ -48,6 +48,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 24px; }
 #tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
        padding: 4px 8px; font-size: 12px; display: none; white-space: nowrap; }
+.note { margin: 0; font-size: 12px; color: var(--muted); }
 .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
 .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; background: var(--c); }
 @media (max-width: 760px) { #app { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } #side { order: 2; border-right: 0; border-top: 1px solid var(--line); } }
@@ -76,8 +77,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
       <label class="row"><input type="checkbox" id="showBones" checked> 骨架</label>
       <label class="row"><input type="checkbox" id="showNames"> 關節名稱</label>
       <label class="row" for="opacity">表面透明度</label>
-      <input type="range" id="opacity" min="0.05" max="1" step="0.05" value="0.55" aria-label="表面透明度">
+      <input type="range" id="opacity" min="0.05" max="1" step="0.05" value="0.7" aria-label="表面透明度">
       <div class="legend" id="legend" hidden><span style="--c: var(--live)">活的關節</span><span style="--c: var(--frozen)">被切掉（凍結）</span></div>
+      <p class="note" id="weightNote" hidden>每個關節一種顏色（關節清單的圓點）；頂點顏色是各關節顏色依蒙皮權重的混合，顏色交界就是權重換手的地方。</p>
     </div>
     <div class="group" id="animGroup" hidden>
       <h2>動畫</h2>
@@ -102,6 +104,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 // Data: either embedded by scripts/viewer.py export ({models: [{name, glb (base64), meta}]}), or a server index
 // (scripts/viewer.py serve: /index.json -> [{name, url, meta}]), or a dropped file.
@@ -115,10 +118,19 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, 1, 0.001, 100);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 2.2));
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-sun.position.set(2, 3, 2);
+// Light: a soft room for reflections, a sky/ground fill, a key light, and a light that follows the camera so
+// the side you look at is never in shadow.
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa0a8, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(2, 4, 3);
 scene.add(sun);
+const headlight = new THREE.DirectionalLight(0xffffff, 1.2);
+camera.add(headlight);
+headlight.position.set(0.3, 0.5, 1);
+scene.add(camera);
 
 const css = getComputedStyle(document.documentElement);
 const colLive = new THREE.Color(css.getPropertyValue("--live").trim());
@@ -137,7 +149,7 @@ function resize() {
 }
 new ResizeObserver(resize).observe(view);
 
-function jointColor(i, n) { return new THREE.Color().setHSL((i * 0.618034) % 1, 0.65, 0.55); }
+function jointColor(i, n) { return new THREE.Color().setHSL((i * 0.618034) % 1, 0.85, 0.5); }
 
 function clear() {
   if (!state) return;
@@ -203,7 +215,7 @@ async function load(model) {
   for (const m of meshes) {
     const orig = m.material;
     orig.transparent = true;
-    orig.depthWrite = true;
+    if ("metalness" in orig) { orig.metalness = 0; orig.roughness = Math.max(orig.roughness ?? 1, 0.7); }
     const g = m.geometry;
     let weightMat = null;
     if (m.isSkinnedMesh && g.attributes.skinIndex) {
@@ -221,7 +233,7 @@ async function load(model) {
         colors.set([r, gg, b], v * 3);
       }
       g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-      weightMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true });
+      weightMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, metalness: 0, roughness: 0.9, envMapIntensity: 0.25 });
     }
     m.userData.mats = { orig, weight: weightMat };
   }
@@ -285,7 +297,9 @@ async function load(model) {
     row.className = "joint"; row.role = "listitem"; row.tabIndex = 0;
     const isLive = !frozen.has(b.name);
     const parent = bones.indexOf(b.parent);
-    row.innerHTML = `<span class="dot" style="background:${(isLive ? colLive : colFrozen).getStyle()}"></span>` +
+    row.dataset.state = (isLive ? colLive : colFrozen).getStyle();
+    row.dataset.weight = jointColor(i, bones.length).getStyle();
+    row.innerHTML = `<span class="dot" style="background:${row.dataset.state}"></span>` +
       `<span></span><span class="meta"></span>`;
     row.children[1].textContent = `${i} ${b.name}`;
     row.children[2].textContent = `${owned[i]} 頂點`;
@@ -316,9 +330,16 @@ function applyDisplay() {
     const { orig, weight } = m.userData.mats;
     m.material = $("showWeights").checked && weight ? weight : orig;
     m.material.opacity = op;
-    m.material.depthWrite = op > 0.95;
+    m.material.depthWrite = true;
     m.material.wireframe = $("showWire").checked;
     m.visible = $("showMesh").checked;
+  }
+  const weightsOn = $("showWeights").checked;
+  $("weightNote").hidden = !weightsOn;
+  for (const row of $("joints").children) {  // list dots: weight color when weights are shown, else live/cut
+    const dot = row.firstChild;
+    dot.style.background = weightsOn ? row.dataset.weight : row.dataset.state;
+    dot.style.borderRadius = weightsOn ? "2px" : "50%";
   }
   const bonesOn = $("showBones").checked;
   state.lineObj.visible = bonesOn;
