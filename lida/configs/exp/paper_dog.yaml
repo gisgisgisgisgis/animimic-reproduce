@@ -1,0 +1,12 @@
+# The puppy from the AnimaMimic project page (static/videos/comparison/4_ref.mp4): opens its mouth, flaps its ears
+# and wags its tail, none of which UniRig's skeleton may cover. First: get the 3D asset (mesh, camera, UniRig rig).
+#   python scripts/run.py configs/exp/paper_dog.yaml -m gpu9 --until unirig
+base: ../base.yaml
+name: paper_dog
+inputs:
+  dog: {steps: {video: {path: ~/animimic-davis/paper_refs/4_ref.mp4}}}
+steps: [video, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, arap, eval]
+fit: {fit_fov: true}
+frames: {masks: sam2}
+variants:
+  unirig: {}

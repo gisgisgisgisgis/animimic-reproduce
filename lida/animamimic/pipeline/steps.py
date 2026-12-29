@@ -86,6 +86,19 @@ def import_seq(ctx):
     return [go]
 
 
+@step("video", version=1)
+def video(ctx):
+    """Start from a video file (path): it becomes input_video.mp4. With a white background (as the AnimaMimic
+    project-page videos), shape thresholds frame 0 for the mask, and frames.masks should be sam2."""
+    src = Path(ctx.s["path"]).expanduser().resolve()
+
+    def go(ctx):
+        if not src.exists():
+            raise FileNotFoundError(src)
+        shutil.copyfile(src, ctx.dir / "input_video.mp4")
+    return [go]
+
+
 @step("davis_clip")
 def davis_clip(ctx):
     """DAVIS 2017 clip -> square crop, white background, masks from the annotation (scripts/davis/prep_davis.py)."""
@@ -105,8 +118,9 @@ def shape(ctx):
     s, d = ctx.s, str(ctx.dir)
     method = s.get("method", "hunyuan")
     if method == "hunyuan":
-        return [[ctx.py(), "scripts/prep_09a_frame0_to_3d.py", "--video", f"{d}/input_video.mp4", "--mask",
-                 f"{d}/frame0_mask.png", "--seq", d, "--repo", ctx.repo("hunyuan3d"), "--model", s.get("model") or
+        mask = ["--mask", f"{d}/frame0_mask.png"] if (ctx.dir / "frame0_mask.png").exists() else []
+        return [[ctx.py(), "scripts/prep_09a_frame0_to_3d.py", "--video", f"{d}/input_video.mp4", *mask,
+                 "--seq", d, "--repo", ctx.repo("hunyuan3d"), "--model", s.get("model") or
                  ctx.m.get("models", {}).get("hunyuan3d", "tencent/Hunyuan3D-2"), "--device", "cuda",
                  *ctx.args(s, skip=ShapeSkip)]]
     if method in ("trellis2", "trellis2_multi"):
