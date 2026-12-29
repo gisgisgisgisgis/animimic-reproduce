@@ -2,7 +2,9 @@
 
 Scores each result against the 32 input frames (SSIM, LPIPS AlexNet and VGG, silhouette IoU against the DAVIS
 masks) and on the surface itself (edge-stretch p99 and jitter, as tools/surface_distortion.py), and writes a video:
-rows = input view, +90 deg, -45 deg; columns = input video | Stage 1 | S1+ARAP | S1+FEM.
+rows = input view, +45 deg, -45 deg (the paper's views), +90 deg; columns = input video | Stage 1 | S1+ARAP | S1+FEM.
+Every view of every method is also written alone to <out>_views/<method>/<view>.mp4 (and the input video to
+<out>_views/input.mp4) for the novel-view metrics (tools/nv_metrics_*.py).
 
   python scripts/davis/compare.py --seq data/davis_bear --run outputs/davis/runs/bear/seed0 --out outputs/davis/compare/bear_seed0
 """
@@ -29,6 +31,9 @@ from animamimic.gltf_rig import RiggedGLB  # noqa: E402
 from animamimic.render import RasterRenderer, render_in_chunks  # noqa: E402
 
 FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+ANGLES = (0.0, 45.0, -45.0, 90.0)  # input view, the paper's two novel views, and the front (legs crossing)
+VIEW_KEYS = ("input", "p45", "m45", "p90")
+VIEW_DIR = {"Stage 1": "stage1", "S1+ARAP": "s1_arap", "S1+FEM": "s1_fem"}
 
 
 def side_camera(cam, degrees):
@@ -112,22 +117,32 @@ def main():
         report[name] = {"ssim": sa["ssim"], "lpips_alex": sa["lpips"], "lpips_vgg": sv["lpips"],
                         "mask_iou": round(iou(alpha.numpy() > 0.5, masks), 4),
                         **surface_stats(rig_mesh.verts, rig_mesh.faces, V)}
-        cols[name] = [rgb] + [draw(side_camera(cam, a), Vr)[0].clamp(0, 1).numpy() for a in (90.0, -45.0)]
+        cols[name] = [rgb] + [draw(side_camera(cam, a), Vr)[0].clamp(0, 1).numpy() for a in ANGLES[1:]]
         print(name, report[name], flush=True)
 
     font = ImageFont.truetype(FONT, 20)
     to8 = lambda x: (x * 255).astype(np.uint8)  # noqa: E731
     white = np.full_like(to8(video), 255)
-    view_names = ["輸入視角", "+90°", "−45°"]
+    view_names = ["輸入視角", "+45°", "−45°", "+90°"]
+    fps = json.load(open(seq / "davis_crop.json"))["fps"] if (seq / "davis_crop.json").exists() else 12
+    views_dir = Path(f"{args.out}_views")
+    views_dir.mkdir(parents=True, exist_ok=True)
+    save = lambda f, x: imageio.mimsave(f, list(x), fps=fps, macro_block_size=1, quality=9)  # noqa: E731
+    save(views_dir / "input.mp4", to8(video))
+    for n in methods:
+        (views_dir / VIEW_DIR[n]).mkdir(exist_ok=True)
+        for v, x in zip(VIEW_KEYS, cols[n]):
+            save(views_dir / VIEW_DIR[n] / f"{v}.mp4", to8(x))
+    json.dump({"methods": {n: VIEW_DIR[n] for n in methods}, "views": dict(zip(VIEW_KEYS, ANGLES)), "fps": fps},
+              open(views_dir / "views.json", "w"), indent=1, ensure_ascii=False)
     rows = []
-    for r in range(3):
+    for r in range(len(ANGLES)):
         first = to8(video) if r == 0 else white
         first = np.stack([label(f, "輸入影片" if r == 0 else view_names[r], font) for f in first])
         panels = [first] + [np.stack([label(f, f"{n}（{view_names[r]}）", font) for f in to8(cols[n][r])]) for n in methods]
         rows.append(np.concatenate(panels, axis=2))
     grid = np.concatenate(rows, axis=1)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    fps = json.load(open(seq / "davis_crop.json"))["fps"] if (seq / "davis_crop.json").exists() else 12
     imageio.mimsave(f"{args.out}.mp4", list(grid) * 2, fps=fps, macro_block_size=2, quality=8)
     imageio.imwrite(f"{args.out}.png", np.concatenate([grid[i] for i in (0, len(grid) // 2, len(grid) - 1)], axis=0)[::2, ::2])
     json.dump(report, open(f"{args.out}.json", "w"), indent=1, ensure_ascii=False)

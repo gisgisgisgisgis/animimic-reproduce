@@ -5,9 +5,10 @@ base: ../base.yaml
 name: paper_dog
 inputs:
   dog: {steps: {video: {path: ~/animimic-davis/paper_refs/4_ref.mp4}}}
-steps: [video, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, arap, eval]
+steps: [video, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, arap, eval, nvmetrics]
 fit: {fit_fov: true}
 frames: {masks: sam2}
+nvmetrics: {animal: dog, prompt: "a puppy walks, opens its mouth, flaps its ears and wags its tail"}
 densify: {mode: uniform, metric: inbody, spacing: 0.08}
 variants:
   # the way before (lida): UniRig's skeleton as it is

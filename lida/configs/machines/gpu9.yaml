@@ -5,6 +5,8 @@ gpu_hold_s: 120
 python:
   main: ~/animimic-davis/venv-shape/bin/python
   unirig: ~/animimic-davis/venv-rig/bin/python
+  vbench: ~/animimic-davis/venv-vbench/bin/python   # novel-view metrics (VBench pins transformers 4.33)
+  vlm: ~/animimic-davis/venv-vlm/bin/python         # novel-view metrics (DINOv2, Qwen3-VL)
 repos:
   hunyuan3d: ~/animimic-davis/Hunyuan3D-2
   unirig: ~/animimic-davis/UniRig-src

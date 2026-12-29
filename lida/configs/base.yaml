@@ -4,7 +4,7 @@
 # keys the step itself reads (method, mode, metric, masks, refine) and the common ones: python (which environment),
 # gpu_mib (free GPU memory to wait for), skip (leave the step out), env (extra environment variables, part of the hash).
 
-steps: [davis_clip, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, arap, eval]
+steps: [davis_clip, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, arap, eval, nvmetrics]
 
 davis_clip: {num_frames: 32, stride: 2}
 shape: {method: hunyuan, subfolder: hunyuan3d-dit-v2-0, octree_resolution: 512, faces: 60000}
@@ -31,3 +31,6 @@ arap: {lam: 0.01}
 stage2: {stage2_iters: [10, 10], backend: raster, image_size: 384, sigma: 1.0e-5, batch_frames: 4,
          depth_norm: per_frame, skin_smooth: 30, seed: 0}
 eval: {}
+
+# novel-view metrics (tools/nv_metrics_*.py): prompt = the motion in words, for VBench's overall consistency
+nvmetrics: {animal: animal, frames: 8}

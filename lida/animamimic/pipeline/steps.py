@@ -322,7 +322,7 @@ def stage2(ctx):
              f"{d}/stage1.npz", "--stage2", "--device", "cuda", *ctx.args(s)]]
 
 
-@step("eval", gpu_mib=4000, replaces=("eval",), result="eval/scores.json")
+@step("eval", gpu_mib=4000, version=2, replaces=("eval",), result="eval/scores.json")
 def evaluate(ctx):
     """Scores of every result in the folder (Stage 1, S1+ARAP, S1+FEM): SSIM, LPIPS, mask IoU in the input view,
     surface stretch and jitter, and silhouettes from other views; plus the comparison video."""
@@ -335,6 +335,46 @@ def evaluate(ctx):
     return [lambda ctx: (ctx.dir / "eval").mkdir(exist_ok=True),
             [ctx.py(), "scripts/davis/compare.py", "--seq", d, "--run", d, "--out", f"{d}/eval/compare",
              *ctx.args(ctx.s)], flatten]
+
+
+@step("nvmetrics", gpu_mib=14000, replaces=("eval/nv_vbench.json", "eval/nv_vlm.json"), result="eval/scores.json")
+def nvmetrics(ctx):
+    """Novel-view metrics on the views eval rendered (eval/compare_views): group 1, VBench as the paper
+    (tools/nv_metrics_vbench.py, python env `vbench`); group 2, DINO similarity to the input frames and a VLM's
+    normal/intact check (tools/nv_metrics_vlm.py, python env `vlm`). Settings: prompt (the motion in words, for
+    VBench's overall consistency), animal (for the VLM), vlm (model id), frames, skip_vbench, skip_vlm.
+    Adds "<method>/<metric>/<view>" to eval/scores.json, and the means over +-45 deg (pm45) and over the paper's
+    three views (paper3)."""
+    s, d = ctx.s, str(ctx.dir)
+    views = f"{d}/eval/compare_views"
+    cmds = []
+    if not s.get("skip_vbench"):
+        cmds.append([ctx.py("vbench"), "tools/nv_metrics_vbench.py", "--views", views, "--prompt",
+                     s.get("prompt") or f"a {s.get('animal', 'animal')} moving", "--out", f"{d}/eval/nv_vbench.json"])
+    if not s.get("skip_vlm"):
+        cmds.append([ctx.py("vlm"), "tools/nv_metrics_vlm.py", "--views", views, "--animal", s.get("animal", "animal"),
+                     "--out", f"{d}/eval/nv_vlm.json", *(["--vlm", s["vlm"]] if s.get("vlm") else []),
+                     *(["--frames", str(s["frames"])] if s.get("frames") else [])])
+
+    def merge(ctx):
+        flat = json.load(open(ctx.dir / "eval" / "scores.json"))
+        for f in ("nv_vbench.json", "nv_vlm.json"):
+            p = ctx.dir / "eval" / f
+            if not p.exists():
+                continue
+            for m, per_view in json.load(open(p))["scores"].items():
+                metrics = {k for row in per_view.values() for k, v in row.items() if isinstance(v, (int, float))}
+                for k in metrics:
+                    vals = {v: row[k] for v, row in per_view.items() if k in row}
+                    for v, x in vals.items():
+                        flat[f"{m}/{k}/{v}"] = x
+                    for tag, group in (("pm45", ("p45", "m45")), ("paper3", ("input", "p45", "m45"))):
+                        if all(g in vals for g in group):
+                            flat[f"{m}/{k}/{tag}"] = round(sum(vals[g] for g in group) / len(group), 4)
+        replace_scores = ctx.dir / "eval" / "scores.json"
+        remove_view_entry(replace_scores)
+        json.dump(flat, open(replace_scores, "w"), indent=1, ensure_ascii=False)
+    return [*cmds, merge]
 
 
 # ---- helpers --------------------------------------------------------------------------------------------------------

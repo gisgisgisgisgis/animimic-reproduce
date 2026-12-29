@@ -4,8 +4,9 @@ base: ../base.yaml
 name: camel_rig
 inputs:
   camel: {steps: {import: {path: ~/animimic-lida/official-camel/seq}}}
-steps: [import, tet, densify, bake, stage1, arap, eval]
+steps: [import, tet, densify, bake, stage1, arap, eval, nvmetrics]
 densify: {mode: uniform, metric: inbody, spacing: 0.08}
+nvmetrics: {animal: camel, prompt: "a camel walking"}
 variants:
   unirig:            {densify.mode: none}
   dense_euclid:      {densify.metric: euclid}
@@ -15,4 +16,4 @@ variants:
   growcut_original:  {stage1.merge_by: growcut, stage1.merge_at: 500, stage1.grow_from: original}
   growcut_all:       {stage1.merge_by: growcut, stage1.merge_at: 1500, stage1.grow_from: all}
   motion_same_count: {stage1.merge_at: 1500, stage1.merge_to: {ref: growcut_original/stage1, key: joints_left}}
-  agent:             {steps: [import, tet, agent_rig, bake, stage1, arap, eval]}
+  agent:             {steps: [import, tet, agent_rig, bake, stage1, arap, eval, nvmetrics]}

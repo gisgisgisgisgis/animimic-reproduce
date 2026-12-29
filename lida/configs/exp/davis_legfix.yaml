@@ -3,7 +3,8 @@ base: ../base.yaml
 name: davis_legfix
 inputs:
   rhino: {}
+nvmetrics: {animal: rhino, prompt: "a rhino walking"}
 variants:
   base: {}
   legfix: {steps: [davis_clip, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, legfix,
-                   bake@legfix, arap, eval]}
+                   bake@legfix, arap, eval, nvmetrics]}

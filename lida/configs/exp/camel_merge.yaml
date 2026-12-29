@@ -4,8 +4,9 @@ base: ../base.yaml
 name: camel_merge
 inputs:
   camel: {steps: {import: {path: ~/animimic-lida/official-camel/seq}}}
-steps: [import, tet, densify, bake, stage1, arap, eval]
+steps: [import, tet, densify, bake, stage1, arap, eval, nvmetrics]
 densify: {mode: uniform, metric: euclid, spacing: 0.08}
+nvmetrics: {animal: camel, prompt: "a camel walking"}
 variants:
   unirig:   {densify.mode: none}
   uniform:  {}
