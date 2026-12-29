@@ -127,6 +127,7 @@ class Runner:
         self.running = {}  # hash -> thread
         self.done = {}  # hash -> folder
         self.failed = {}  # hash -> message
+        self.oom_tries = {}  # hash -> CUDA out-of-memory retries so far (the GPUs are shared)
         self.rev = git_rev()
 
     # ---- identity -----------------------------------------------------------------------------------------------
@@ -292,6 +293,19 @@ class Runner:
             self._finish(h, folder)
         except Exception as e:  # noqa: BLE001
             msg = f"{label}: {e}"
+            tail = ""
+            if (folder / ".log").exists():
+                with open(folder / ".log", "rb") as f:
+                    f.seek(max(0, f.seek(0, 2) - 8000))
+                    tail = f.read().decode(errors="replace")
+            oom = "CUDA out of memory" in tail or "OutOfMemoryError" in tail
+            with self.lock:
+                tries = self.oom_tries.get(h, 0)
+                if oom and tries < self.m.get("oom_retries", 3):
+                    self.oom_tries[h] = tries + 1
+                    self.log(f"[oom]   {label}: CUDA out of memory, retry {tries + 1} when a GPU has room")
+                    self.running.pop(h, None)  # the scheduler starts it again (the folder is cleared then)
+                    return
             self.log(f"[FAIL]  {msg}")
             if folder.exists():
                 (folder / ".failed").write_text(traceback.format_exc())
