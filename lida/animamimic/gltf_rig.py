@@ -198,6 +198,7 @@ class RiggedGLB:
             list(self.parents),
             torch.from_numpy(self.skin_idx).long(),
             torch.from_numpy(self.skin_w).float(),
+            [self.g.nodes[n].name for n in self.joint_nodes],
         )
 
     def animation_names(self):

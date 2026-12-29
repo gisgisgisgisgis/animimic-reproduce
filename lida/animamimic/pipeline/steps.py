@@ -160,13 +160,6 @@ def densify(ctx):
         return None
     src = ctx.dir / "skeleton" / "raw_data.npz"
 
-    def keep_source(ctx):  # the source rig, kept for the alignment check and for skin lookups
-        (ctx.dir / "skeleton").mkdir(exist_ok=True)
-        for f in ("rigged.glb", "skeleton/raw_data.npz"):
-            p = ctx.dir / f
-            q = ctx.dir / (f.replace("/", "_") + ".before_densify")
-            shutil.copyfile(p, q)
-            p.unlink()
     rig_py = ctx.py("unirig")
     return [
         keep_source,
@@ -174,14 +167,44 @@ def densify(ctx):
          "--rig_glb", f"{d}/rigged.glb.before_densify", "--tet", f"{d}/tet.npz",
          "--src", f"{d}/skeleton_raw_data.npz.before_densify", "--dst", str(src),
          *ctx.args(s, skip=("mode", "metric"))],
+        *unirig_skin(ctx, rig_py),
+        [ctx.py(), "tests/rig_alignment_check.py", f"{d}/rigged.glb.before_densify", f"{d}/rigged.glb"],
+    ]
+
+
+def keep_source(ctx):
+    """Keep the current rig (rigged.glb, skeleton/raw_data.npz) as *.before_densify and take them out of the view, so
+    the next commands write new ones."""
+    (ctx.dir / "skeleton").mkdir(exist_ok=True)
+    for f in ("rigged.glb", "skeleton/raw_data.npz"):
+        p = ctx.dir / f
+        q = ctx.dir / (f.replace("/", "_") + ".before_densify")
+        shutil.copyfile(p, q)
+        p.unlink()
+
+
+def unirig_skin(ctx, rig_py):
+    """UniRig's skin model on <dir>/skeleton/raw_data.npz, merged onto the mesh -> <dir>/rigged.glb."""
+    d = str(ctx.dir)
+    return [
         Cmd([rig_py, "run.py", "--task=configs/task/quick_inference_unirig_skin.yaml", "--seed=12345",
              f"--input={d}/skeleton.fbx", f"--output={d}/skin.fbx", "--npz_dir=tmp", "--data_name=raw_data.npz"],
             {"__cwd__": ctx.repo("unirig")}),
         Cmd([rig_py, "-m", "src.inference.merge", "--require_suffix=obj,fbx,FBX,dae,glb,gltf,vrm", "--num_runs=1",
              "--id=0", f"--source={d}/skin.fbx", f"--target={d}/input_baked.glb", f"--output={d}/rigged.glb"],
             {"__cwd__": ctx.repo("unirig")}),
-        [ctx.py(), "tests/rig_alignment_check.py", f"{d}/rigged.glb.before_densify", f"{d}/rigged.glb"],
     ]
+
+
+@step("agent_rig", gpu_mib=4000, replaces=("skin.fbx",))
+def agent_rig(ctx):
+    """Baseline: Claude places the skeleton by looking at renders (scripts/agent_rig.py), UniRig predicts its skin.
+    Settings: model, effort, max_turns. Needs credentials for the Claude API in the environment."""
+    d = str(ctx.dir)
+    return [keep_source,
+            [ctx.py(), "scripts/agent_rig.py", "--seq", d, "--out", f"{d}/skeleton/raw_data.npz",
+             "--src_npz", f"{d}/skeleton_raw_data.npz.before_densify", *ctx.args(ctx.s)],
+            *unirig_skin(ctx, ctx.py("unirig"))]
 
 
 # ---- video supervision ------------------------------------------------------------------------------------------------

@@ -81,7 +81,8 @@ def merged_rig(rig: Rig, frozen):
     owner = [j if not frozen[j] else live_parent(rig.parents, frozen, j) for j in range(rig.num_joints)]
     parents = [-1 if rig.parents[j] < 0 else new[live_parent(rig.parents, frozen, j)] for j in keep]
     remap = torch.tensor([new[owner[j]] for j in range(rig.num_joints)], device=rig.skin_idx.device)
-    return Rig(rig.joints[keep], parents, remap[rig.skin_idx], rig.skin_w), keep
+    names = None if rig.names is None else [rig.names[j] for j in keep]
+    return Rig(rig.joints[keep], parents, remap[rig.skin_idx], rig.skin_w, names), keep
 
 
 # ---- Merging by the video loss (not by surface motion) ----------------------------------------------------------
@@ -105,27 +106,32 @@ class VideoTerms:
     depth_mode: str = "points"
 
 
-@torch.no_grad()
-def frame_video_loss(verts, vt: VideoTerms, chunk=4):
-    """The Stage 1 data terms of every frame, weighted as in Stage 1. verts: (T, V, 3). Returns (T,)."""
-    tr = vt.tracks
-    xy, z = vt.camera.project(point_positions(verts, vt.faces, tr.face, tr.bary))
-    vis = tr.visible.to(verts.dtype)
-    count = vis.sum(1).clamp_min(1.0)
-    err = (xy - tr.xy).norm(dim=-1) / vt.camera.image_size
-    total = vt.w["track"] * (err * vis).sum(1) / count
-    if vt.z_target is not None and vt.w.get("depth", 0) > 0:
-        dz = (z - vt.z_target) * vis
-        if vt.depth_mode == "mean":
-            total = total + vt.w["depth"] * (dz.sum(1) / count).abs()
-        else:
-            total = total + vt.w["depth"] * dz.abs().sum(1) / count
-    for s in range(0, verts.shape[0], chunk):
-        rgb, mask = vt.renderer(verts[s:s + chunk])
-        total[s:s + chunk] += vt.w["mask"] * (mask - vt.mask[s:s + chunk]).abs().flatten(1).mean(1)
-        if rgb is not None:
-            total[s:s + chunk] += vt.w["rgb"] * (rgb - vt.rgb[s:s + chunk]).abs().flatten(1).mean(1)
-    return total
+def frame_video_loss(verts, vt: VideoTerms, chunk=4, frames=None, grad=False):
+    """The Stage 1 data terms of every frame, weighted as in Stage 1. verts: (T', V, 3) posed at `frames` (default:
+    all T frames). Returns (T',). grad=True keeps the graph (for joint_gradients)."""
+    with torch.set_grad_enabled(grad):
+        idx = slice(None) if frames is None else frames
+        tr = vt.tracks
+        xy, z = vt.camera.project(point_positions(verts, vt.faces, tr.face, tr.bary))
+        vis = tr.visible[idx].to(verts.dtype)
+        count = vis.sum(1).clamp_min(1.0)
+        err = (xy - tr.xy[idx]).norm(dim=-1) / vt.camera.image_size
+        total = vt.w["track"] * (err * vis).sum(1) / count
+        if vt.z_target is not None and vt.w.get("depth", 0) > 0:
+            dz = (z - vt.z_target[idx]) * vis
+            if vt.depth_mode == "mean":
+                total = total + vt.w["depth"] * (dz.sum(1) / count).abs()
+            else:
+                total = total + vt.w["depth"] * dz.abs().sum(1) / count
+        mask_t, rgb_t = vt.mask[idx], vt.rgb[idx]
+        parts = []
+        for s in range(0, verts.shape[0], chunk):
+            rgb, mask = vt.renderer(verts[s:s + chunk])
+            part = vt.w["mask"] * (mask - mask_t[s:s + chunk]).abs().flatten(1).mean(1)
+            if rgb is not None:
+                part = part + vt.w["rgb"] * (rgb - rgb_t[s:s + chunk]).abs().flatten(1).mean(1)
+            parts.append(part)
+        return total + torch.cat(parts)
 
 
 def topk_mean(x, k):
@@ -154,3 +160,23 @@ def pick_batch(costs, parents, tau, max_n):
             continue
         picked.append(j)
     return picked
+
+
+def joint_gradients(rig: Rig, verts, r6d, t, frozen, vt: VideoTerms, chunk=4):
+    """How strongly the video loss pulls on each joint's rotation at the current fit, frozen joints included (they sit
+    at the identity): sqrt of the summed squared gradient of the per-frame video loss over frames. A frozen joint with
+    a large gradient is one the video would like to move: a candidate to grow back."""
+    T = r6d.shape[0]
+    g = torch.zeros(rig.num_joints, device=r6d.device, dtype=torch.float64)
+    base = r6d.detach().clone()
+    base[:, frozen] = torch.tensor(IDENTITY_6D, device=r6d.device, dtype=r6d.dtype)
+    tt = t.detach().clone()
+    tt[:, frozen] = 0.0
+    for s in range(0, T, chunk):
+        fr = torch.arange(s, min(s + chunk, T), device=r6d.device)
+        r = base[fr].clone().requires_grad_(True)
+        A_r, A_t = forward_kinematics(rig, r, tt[fr])
+        loss = frame_video_loss(linear_blend_skinning(rig, verts, A_r, A_t), vt, chunk, frames=fr, grad=True).sum()
+        (gr,) = torch.autograd.grad(loss, r)
+        g += gr.double().pow(2).sum((0, 2))
+    return g.sqrt()

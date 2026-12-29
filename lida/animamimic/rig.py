@@ -26,6 +26,7 @@ class Rig:
     parents: list  # length K, parents[i] < i, -1 for roots
     skin_idx: torch.Tensor  # (V, M) joint indices
     skin_w: torch.Tensor  # (V, M) weights, sum to 1 per vertex
+    names: list = None  # joint names from the glb (densified joints are <bone>_s<i> and fill_<i>), or None
 
     @property
     def num_joints(self) -> int:
@@ -35,7 +36,7 @@ class Rig:
         dtype = dtype or self.joints.dtype
         return Rig(
             self.joints.to(device, dtype), self.parents,
-            self.skin_idx.to(device), self.skin_w.to(device, dtype),
+            self.skin_idx.to(device), self.skin_w.to(device, dtype), self.names,
         )
 
     def offsets(self) -> torch.Tensor:
@@ -119,7 +120,7 @@ def smooth_skin_weights(rig: Rig, verts: torch.Tensor, faces: torch.Tensor, step
 
     val, new_idx = x[group].topk(M, dim=1)
     val = val / val.sum(1, keepdim=True)
-    return Rig(rig.joints, rig.parents, new_idx.to(device), val.to(device, dtype))
+    return Rig(rig.joints, rig.parents, new_idx.to(device), val.to(device, dtype), rig.names)
 
 
 def identity_pose(num_frames: int, num_joints: int, device, dtype=torch.float32):
@@ -158,4 +159,4 @@ def restrict_leg_skin(rig: Rig, verts: torch.Tensor, limbs, k=1.6, soft=0.5) -> 
     M = rig.skin_idx.shape[1] + 1
     w, idx = W.topk(M, dim=1)
     w = w / w.sum(1, keepdim=True).clamp_min(1e-12)
-    return Rig(rig.joints, rig.parents, idx, w)
+    return Rig(rig.joints, rig.parents, idx, w, rig.names)

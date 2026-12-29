@@ -56,8 +56,10 @@ def main():
     ap.add_argument("--merge_to", type=int, default=0, help="merge until this many joints are left")
     ap.add_argument("--merge_tol", type=float, default=0.0,
                     help="stop merging when the next merge would move the surface this far (normalized units); 0 = no limit")
-    ap.add_argument("--merge_by", default="motion", choices=["motion", "loss"],
-                    help="motion: one merge at --merge_at by surface motion. loss: rounds by the rise of the video loss")
+    ap.add_argument("--merge_by", default="motion", choices=["none", "motion", "loss", "growcut"],
+                    help="rig controller (animamimic/rigctl.py). motion: one merge at --merge_at by surface motion. "
+                    "loss: rounds that cut by the rise of the video loss. growcut: rounds that cut by the video loss "
+                    "and grow frozen joints back by its gradient")
     ap.add_argument("--merge_eps", type=float, default=Stage1Config.merge_eps,
                     help="loss merge: a joint may merge if the video loss rises by less than this fraction of the reference")
     ap.add_argument("--merge_eps_total", type=float, default=Stage1Config.merge_eps_total,
@@ -67,6 +69,9 @@ def main():
                     help="loss merge: at most this fraction of the live joints per round")
     ap.add_argument("--merge_topk", type=int, default=Stage1Config.merge_topk,
                     help="loss merge: a joint's cost is the mean rise over its k worst frames")
+    for k in ("grow_from", "grow_batch", "grow_tau", "grow_rounds", "grow_patience"):
+        d = getattr(Stage1Config, k)
+        ap.add_argument(f"--{k}", type=type(d), default=d, help="growcut: see Stage1Config")
     ap.add_argument("--leg_hinge", action="store_true",
                     help="not in the paper: hold the leg joints to front-back swings (animamimic/legs.py)")
     ap.add_argument("--seed", type=int, default=0, help="torch seed for Stage 1's frame batches")
@@ -100,6 +105,8 @@ def main():
                             merge_at=args.merge_at, merge_to=args.merge_to, merge_tol=args.merge_tol,
                             merge_by=args.merge_by, merge_eps=args.merge_eps, merge_eps_total=args.merge_eps_total,
                             merge_refit=args.merge_refit, merge_batch=args.merge_batch, merge_topk=args.merge_topk,
+                            grow_from=args.grow_from, grow_batch=args.grow_batch, grow_tau=args.grow_tau,
+                            grow_rounds=args.grow_rounds, grow_patience=args.grow_patience,
                             leg_hinge=args.leg_hinge, leg_belly=args.leg_belly)
         res1 = run_stage1(seq, cfg1, device, args.backend)
         np.savez(out / "stage1.npz", r6d=res1["r6d"].cpu().numpy(), t=res1["t"].cpu().numpy(), verts=res1["verts"].cpu().numpy(),
