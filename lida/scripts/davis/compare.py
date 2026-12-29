@@ -1,7 +1,7 @@
 """Stage 1 vs Stage 1 + ARAP vs Stage 1 + FEM (Stage 2) on one DAVIS sequence, from the same Stage 1 result.
 
 Scores each result against the 32 input frames (SSIM, LPIPS AlexNet and VGG, silhouette IoU against the DAVIS
-masks) and on the surface itself (edge-stretch p99 and jitter, as tests/surface_distortion.py), and writes a video:
+masks) and on the surface itself (edge-stretch p99 and jitter, as tools/surface_distortion.py), and writes a video:
 rows = input view, +90 deg, -45 deg; columns = input video | Stage 1 | S1+ARAP | S1+FEM.
 
   python scripts/davis/compare.py --seq data/davis_bear --run outputs/davis/runs/bear/seed0 --out outputs/davis/compare/bear_seed0
@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "tools"))
 
 from paper_metrics import scores  # noqa: E402
 
@@ -43,7 +43,7 @@ def iou(a, b):
 
 
 def surface_stats(rest, faces, V):
-    """Edge-stretch p99 and jitter, exactly as tests/surface_distortion.py."""
+    """Edge-stretch p99 and jitter, exactly as tools/surface_distortion.py."""
     V0 = rest.double()
     key = torch.round(V0 * 1e5).long()
     _, weld = torch.unique(key, dim=0, return_inverse=True)

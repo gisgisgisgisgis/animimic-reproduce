@@ -4,7 +4,7 @@
       --version "舊設定=outputs/paper_dog/frame_qa" --version "新設定=outputs/paper_dog_sharp_rigid/frame_qa" \
       --out outputs/paper_dog_sharp_rigid/versions
 
-Reads the frames tests/frame_qa_render.py wrote and the scores in report.json (run frame_qa_vlm.py and
+Reads the frames tools/frame_qa_render.py wrote and the scores in report.json (run frame_qa_vlm.py and
 frame_qa_report.py first). Row 1 is the input view: reference video | paper's result | each version.
 Rows 2 and 3 are each version at +45 deg and at the side (90 deg). Each row is cropped to the box that
 holds the animal in every frame and column of that row, so the animal fills the tile. Each tile shows the

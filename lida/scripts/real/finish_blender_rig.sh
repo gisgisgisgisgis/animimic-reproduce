@@ -15,9 +15,9 @@ for arg in ${@:-real_camel_trellis2_blender}; do
   scp -q -o BatchMode=yes "$H:$R/$ST/$n/*" $O/ || { echo "FETCH_FAIL $n"; continue; }
   scp -q -o BatchMode=yes $H:$R/$ST/$n.log $O/$ST.log
   .venv/bin/python scripts/arap_refine.py --seq $D --result $O/$ST.npz --out $O/${ST}_arap.npz --lam 0.01 > $O/arap.log 2>&1; tail -1 $O/arap.log
-  .venv/bin/python tests/compare_with_paper.py --seq $D --paper $PV --result $O/${ST}_arap.npz $O/$ST.npz --texture baked --size 512 --sigma 1e-6 --out $O/compare > $O/compare.log 2>&1 || echo "COMPARE_FAIL $n"
-  .venv/bin/python tests/surface_distortion.py --seq $D --result $O/$ST.npz $O/${ST}_arap.npz --out $O/surface_distortion.json > $O/distortion.log 2>&1 || echo "DIST_FAIL $n"
-  .venv/bin/python tests/leg_crossing.py --seq $D --result $O/${ST}_arap.npz --out $O/leg_crossing.json > $O/crossing.log 2>&1 || echo "CROSS_FAIL $n"
-  .venv/bin/python tests/rescore_same_model.py --seq $D --out $O/rescore_vgg --net vgg --texture baked --size 512 --sigma 1e-6 --result $O/$ST.npz $O/${ST}_arap.npz > $O/vgg.log 2>&1 || echo "VGG_FAIL $n"
-  .venv/bin/python tests/leg_tilt.py --seq $D --result $O/$ST.npz $O/${ST}_arap.npz --out $O/leg_tilt.json > $O/tilt.log 2>&1 || echo "TILT_FAIL $n"
+  .venv/bin/python tools/compare_with_paper.py --seq $D --paper $PV --result $O/${ST}_arap.npz $O/$ST.npz --texture baked --size 512 --sigma 1e-6 --out $O/compare > $O/compare.log 2>&1 || echo "COMPARE_FAIL $n"
+  .venv/bin/python tools/surface_distortion.py --seq $D --result $O/$ST.npz $O/${ST}_arap.npz --out $O/surface_distortion.json > $O/distortion.log 2>&1 || echo "DIST_FAIL $n"
+  .venv/bin/python tools/leg_crossing.py --seq $D --result $O/${ST}_arap.npz --out $O/leg_crossing.json > $O/crossing.log 2>&1 || echo "CROSS_FAIL $n"
+  .venv/bin/python tools/rescore_same_model.py --seq $D --out $O/rescore_vgg --net vgg --texture baked --size 512 --sigma 1e-6 --result $O/$ST.npz $O/${ST}_arap.npz > $O/vgg.log 2>&1 || echo "VGG_FAIL $n"
+  .venv/bin/python tools/leg_tilt.py --seq $D --result $O/$ST.npz $O/${ST}_arap.npz --out $O/leg_tilt.json > $O/tilt.log 2>&1 || echo "TILT_FAIL $n"
 done

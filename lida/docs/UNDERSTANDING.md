@@ -60,7 +60,7 @@
 | 4 準備答案 | 取 32 格；SAM2 做輪廓、AllTracker 追 4,000 個點、VGGT 估深度 | Stage 1 要不斷拿模型和影片比 | `scripts/prep_02/04/05/06_*.py` | 3,504 個點落在模型上 |
 | 5 Stage 1 | 最佳化每一格每個關節的角度 | 論文的核心 | `scripts/run_animamimic.py` | 3000 步，RTX 4090 約 55 分鐘 |
 | 6 收尾 | 烘焙貼圖、ARAP、和論文比分數、拉扯熱圖、播放影片 | 修背面顏色、去除拉扯、評分 | `scripts/remote/run_finish.sh` | ARAP 46 秒 |
-| 7 展示 | 多隻疊成一支總覽影片 | | `tests/paper_overview_video.py` | |
+| 7 展示 | 多隻疊成一支總覽影片 | | `tools/paper_overview_video.py` | |
 
 **追蹤點怎麼接到模型上**：AllTracker 只給 2D 位置。載入時，`animamimic/losses.py` 的 `lift_query_points` 會為第 0 幀的每個追蹤點，找出模型上最前面、蓋住它的那個三角形，記下「第幾個三角形 + 重心座標」。之後模型怎麼動，這個點就跟著那個三角形動。
 
@@ -104,7 +104,7 @@
 
 **問題**：動物在動的時候，兩根骨頭交界的地方（貓的胸口和肩膀）表面會被拉長、壓扁，貼圖也被扯開。貓每一格最糟 1% 的邊平均被拉長 20.3%。
 
-**原因在 LBS 本身，不是骨頭平移**（把平移歸零，拉扯沒有變少，`tests/strain_ablation.py`）：
+**原因在 LBS 本身，不是骨頭平移**（把平移歸零，拉扯沒有變少，`tools/strain_ablation.py`）：
 
 - **會縮**：兩個旋轉直接平均不再是旋轉。一根骨頭轉 θ、另一根不動、各佔一半時，½(I + R(θ)) = cos(θ/2)·R(θ/2)，長度變成 cos(θ/2) 倍，關節內側塌陷。
 - **會被拉開**：權重在表面上變化快的地方，相鄰的點被不同的骨頭帶著走。拉長量大約等於「權重的變化速度」乘上「兩根骨頭把同一點搬到的位置差」。
@@ -200,8 +200,8 @@ p 是靜止時的位置，w 是 cotangent 權重，a 是頂點面積。局部用
 | `scripts/bake_texture.py`、`transfer_painted_texture.py` | 貼圖：第 0 幀烘焙、混合貼圖 |
 | `scripts/arap_refine.py` | ARAP 去拉扯 |
 | `scripts/export_animated_glb.py` | 把動作寫回 GLB |
-| `tests/compare_with_paper.py` | 和論文的結果比分數，產生五欄對照影片 |
-| `tests/surface_distortion.py`、`strain_heatmap.py` | 拉扯數字和熱圖 |
+| `tools/compare_with_paper.py` | 和論文的結果比分數，產生五欄對照影片 |
+| `tools/surface_distortion.py`、`strain_heatmap.py` | 拉扯數字和熱圖 |
 | `tests/test_core.py`、`scripts/validate_fox.py` | 單元測試、有標準答案的驗證 |
 
 ## 參考文獻

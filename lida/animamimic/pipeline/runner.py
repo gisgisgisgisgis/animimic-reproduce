@@ -253,7 +253,8 @@ class Runner:
             cmds = st.fn(ctx)
             for r in st.replaces:
                 remove_view_entry(folder / r)
-            env = {**os.environ, "PYTHONUNBUFFERED": "1", **{k: str(v) for k, v in (self.m.get("env") or {}).items()}}
+            env = {**os.environ, "PYTHONUNBUFFERED": "1", **{k: str(v) for k, v in (self.m.get("env") or {}).items()},
+                   **{k: str(v) for k, v in (settings.get("env") or {}).items()}}  # a step's own env is in its hash
             if gpu is not None:
                 env["CUDA_VISIBLE_DEVICES"] = gpu[1]
             self.log(f"[start] {label} -> {folder.name}" + (f" on gpu{gpu[0]} ({gpu[2]} MiB free)" if gpu else ""))

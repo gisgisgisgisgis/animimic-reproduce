@@ -17,7 +17,7 @@ PYTHONUNBUFFERED=1 caffeinate -is .venv/bin/python scripts/run_animamimic.py --s
   --skin_smooth 0 > $out/stage1.log 2>&1
 .venv/bin/python scripts/export_animated_glb.py --seq $seq --stage1 $out/stage1.npz --duration 4.0 --name $name \
   --out $out/$(basename $seq | sed 's/^hf_//')_animated.glb
-.venv/bin/python tests/frame_qa_render.py --seq $seq --result $out/stage1.npz --out $out/frame_qa --texture rig --sigma 1e-6 --device cpu \
+.venv/bin/python tools/frame_qa_render.py --seq $seq --result $out/stage1.npz --out $out/frame_qa --texture rig --sigma 1e-6 --device cpu \
   > $out/frame_qa.log 2>&1
-.venv/bin/python tests/rig_animation_video.py --qa $out/frame_qa --out $out/$(basename $seq | sed 's/^hf_//')_vs_video
+.venv/bin/python tools/rig_animation_video.py --qa $out/frame_qa --out $out/$(basename $seq | sed 's/^hf_//')_vs_video
 echo "done $seq"

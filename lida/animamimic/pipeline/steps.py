@@ -168,7 +168,7 @@ def densify(ctx):
          "--src", f"{d}/skeleton_raw_data.npz.before_densify", "--dst", str(src),
          *ctx.args(s, skip=("mode", "metric"))],
         *unirig_skin(ctx, rig_py),
-        [ctx.py(), "tests/rig_alignment_check.py", f"{d}/rigged.glb.before_densify", f"{d}/rigged.glb"],
+        [ctx.py(), "tools/rig_alignment_check.py", f"{d}/rigged.glb.before_densify", f"{d}/rigged.glb"],
     ]
 
 

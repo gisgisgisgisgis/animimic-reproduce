@@ -18,13 +18,13 @@ if [ -f $mv/painted.npz ]; then
 fi
 [ -f $out/stage1_arap.npz ] || .venv/bin/python scripts/arap_refine.py --seq $seq --result $out/stage1.npz \
   --out $out/stage1_arap.npz --lam 0.01 > $out/arap.log 2>&1
-.venv/bin/python tests/compare_with_paper.py --seq $seq --paper data/paper_refs/ours_$n.mp4 \
+.venv/bin/python tools/compare_with_paper.py --seq $seq --paper data/paper_refs/ours_$n.mp4 \
   --result $out/stage1_arap.npz $out/stage1.npz --texture baked --size 512 --sigma 1e-6 \
   --out $out/compare_with_paper_baked_512 > $out/compare.log 2>&1
-.venv/bin/python tests/surface_distortion.py --seq $seq --result $out/stage1.npz $out/stage1_arap.npz \
+.venv/bin/python tools/surface_distortion.py --seq $seq --result $out/stage1.npz $out/stage1_arap.npz \
   --out $out/surface_distortion.json > $out/distortion.log 2>&1
-.venv/bin/python tests/strain_heatmap.py --seq $seq --result $out/stage1.npz $out/stage1_arap.npz \
+.venv/bin/python tools/strain_heatmap.py --seq $seq --result $out/stage1.npz $out/stage1_arap.npz \
   --label "Stage 1" "ARAP" --out $out/strain > $out/strain.log 2>&1
-.venv/bin/python tests/texture_anim_video.py --seq $seq --result $out/stage1_arap.npz $variants \
+.venv/bin/python tools/texture_anim_video.py --seq $seq --result $out/stage1_arap.npz $variants \
   --out $out/anim_textures > $out/anim.log 2>&1
 echo "finished $seq"

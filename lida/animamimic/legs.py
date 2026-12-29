@@ -3,7 +3,7 @@ those joints to a hinge about the body's lateral axis, so a leg can only swing f
 
 The input view cannot see motion along the camera's depth axis, which for a side-on clip is the body's lateral axis,
 so nothing in the losses stops a leg from swinging sideways; the camel's far front leg swung across the near one
-(tests/leg_crossing.py). In this rig's forward kinematics every local rotation acts in the rest-pose world frame, so
+(tools/leg_crossing.py). In this rig's forward kinematics every local rotation acts in the rest-pose world frame, so
 a local rotation that keeps the lateral axis n fixed (R n = n) is exactly a front-back swing relative to the parent.
 """
 import numpy as np

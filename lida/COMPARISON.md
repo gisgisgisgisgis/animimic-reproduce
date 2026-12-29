@@ -34,7 +34,7 @@
 **`lida/` → 上層**
 
 - **ARAP**：只需要靜止網格和每一格的頂點位置，可以直接接在 joints 之後當一個 stage。在白狼、小狗、貓上，表面最糟 1% 的拉扯從 13.9%／21.7%／20.3% 降到 6.3%／9.9%／8.8%，比論文的 Stage 2（9.4%／15.8%／11.4%）還多，輪廓幾乎不變。
-- **和論文結果比較**：`tests/compare_with_paper.py`（SSIM、LPIPS、輪廓 IoU、五欄並排影片）、`tests/surface_distortion.py`（拉扯），可以加進 evaluate。
+- **和論文結果比較**：`tools/compare_with_paper.py`（SSIM、LPIPS、輪廓 IoU、五欄並排影片）、`tools/surface_distortion.py`（拉扯），可以加進 evaluate。
 - **論文網頁影片的路線**：重建模型和擬合相機（`scripts/prep_09a_frame0_to_3d.py`、`scripts/prep_09b_fit_frame0.py`），可以當成一種新的輸入。
 - **遇過的坑**（詳見 [docs/UNDERSTANDING.md](docs/UNDERSTANDING.md#一路上遇到的問題)）：
   - UniRig 的骨架和模型不在同一個座標系：要先把節點變換烘焙進模型。
