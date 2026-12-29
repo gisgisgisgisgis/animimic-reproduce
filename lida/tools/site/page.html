@@ -171,7 +171,7 @@ function renderVideos() {
   $("grid").innerHTML = ref + items.map(it => {
     const s = k => it.scores[`${label}/${k}/${st.view}`];
     const bad = it.problems[`${label}/${st.view}`];
-    return `<div class="cell">${it.views ? `<video muted loop playsinline preload="auto" src="media/${esc(it.name)}/${esc(st.method)}/${esc(st.view)}.mp4"></video>` : `<div class="wait">這個 run 沒有比較影片</div>`}
+    return `<div class="cell">${it.views ? `<video muted loop playsinline preload="auto" src="media/${esc(it.name)}/${esc(st.method)}/${esc(st.view)}.mp4"></video>` : `<div class="wait">還沒有比較影片（可能還在跑）</div>`}
       <div class="cap"><span class="dot" style="background:${it.c}"></span><b>${esc(it.label)}</b>${it.joints_left != null ? ` · ${it.joints_left} 關節` : ""}
       ${DATA.has_3d ? ` · <a href="3d/index.html#${encodeURIComponent(it.name)}">3D</a>` : ""}
       ${it.desc ? `<div class="d">${esc(it.desc)}</div>` : ""}
@@ -224,7 +224,7 @@ function drawLoss() {
   svg.innerHTML = ticks.map(y => `<line x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}" stroke="currentColor" opacity=".12"/><text x="${L - 6}" y="${Y(y) + 4}" text-anchor="end">${fmt(y, 3)}</text>`).join("") +
     [0, .5, 1].map(f => `<text x="${X(f * xmax)}" y="${H - 8}" text-anchor="middle">${Math.round(f * xmax)}</text>`).join("") +
     runs.map(it => `<polyline fill="none" stroke="${it.c}" stroke-width="2" points="${it.loss.map(p => X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join(" ")}"/>` +
-      (it.rounds || []).filter(r => r.back && r.iter != null && r.loss != null).map(r => `<circle cx="${X(r.iter)}" cy="${Y(r.loss)}" r="5" fill="#e6261f"/>`).join("")).join("");
+      (it.rounds || []).filter(r => r.back && r.iter != null).map(r => { const p = it.loss.reduce((a, b) => Math.abs(b[0] - r.iter) < Math.abs(a[0] - r.iter) ? b : a); return `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="5" fill="#e6261f" stroke="var(--bg)" stroke-width="2"><title>${esc(it.label)}：這一輪切到 ${r.left} 個後 loss 超過上限，退回</title></circle>`; }).join("")).join("");
 }
 const ro = new ResizeObserver(drawLoss); ro.observe(svg);
 

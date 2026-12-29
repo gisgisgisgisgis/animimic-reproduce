@@ -114,3 +114,20 @@ python scripts/viewer.py serve <work>/exp/camel_rig/camel/*
 模型可以是一個 `.glb`，或含 `rigged.glb` 的資料夾。資料夾內有 `stage1.npz` 時會附上擬合出的動作，
 並把被切掉（凍結）的關節畫成灰色。用 `名字=路徑` 指定名稱。
 滑鼠左鍵旋轉、右鍵平移、滾輪縮放；可切換蒙皮權重上色、線框、關節名稱，點關節看名字。
+
+## 結果網站（scripts/site.py）
+
+首頁列出所有比較；每個比較頁有同步影片（原視角 + ±45°、+90° 新視角，可切 Stage 1 / S1+ARAP）、數值表（點欄名畫長條圖）、Stage 1 loss 曲線，以及 3D rig 檢視器。
+
+```bash
+# 在 gpu9 上（要 torch 才能把 Stage 1 動作寫進 glb）
+cd ~/animimic-davis/lida-v2
+~/animimic-davis/venv-shape/bin/python scripts/site.py build ~/animimic-davis/site configs/exp/paper_dog.yaml -m gpu9
+~/animimic-davis/venv-shape/bin/python scripts/site.py build ~/animimic-davis/site configs/site/camel_ae.yaml   # 手動跑的 run
+python3 scripts/site.py serve ~/animimic-davis/site --port 8000
+# 本機：ssh -L 8000:localhost:8000 gisgisgis@gpu9.cplab.cs.nycu.edu.tw，開 http://localhost:8000/
+```
+
+- 實驗 config：每個 input 一頁，每個 variant 一欄；在 config 加 `site: {title, note, labels}` 改標題與名稱。
+- 不是 runner 跑的結果：寫一個列表 YAML（見 `configs/site/camel_ae.yaml`），指定每個 run 的資料夾、rig、影片和分數檔。
+- `build` 只更新指定的頁，其他頁保留；首頁自動重列。3D 要用 http 開（`serve`），影片和數值直接開檔也能看。
