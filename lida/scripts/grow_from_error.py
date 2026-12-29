@@ -191,6 +191,10 @@ def main():
     ap.add_argument("--min_verts", type=float, default=0.003, help="smallest region, fraction of the vertices")
     ap.add_argument("--max_new", type=int, default=2)
     ap.add_argument("--split_band", type=float, default=0.2, help="split b when the pivot is this far from its ends")
+    ap.add_argument("--prune", type=int, default=1, help="1: remove the joints the last Stage 1 froze (merge_by loss: "
+                    "the video did not need them) before growing")
+    ap.add_argument("--regrow_tol", type=float, default=0.03, help="do not grow a joint again within this distance "
+                    "(fraction of the model size) of a grown joint that was pruned")
     ap.add_argument("--device", default="cuda")
     args = ap.parse_args()
 
@@ -231,13 +235,35 @@ def main():
     e = np.clip(score, 0, None)
     dom = skin_idx[np.arange(V), skin_w.argmax(1)]
 
-    added, rows = [], []
+    # prune: the joints the last fit froze (their freezing did not raise the video loss), never a root
+    s1 = np.load(args.stage1 or seq_dir / "stage1.npz")
+    pruned = set()
+    if args.prune and "frozen" in s1.files:
+        from animamimic.gltf_rig import RiggedGLB
+        g = RiggedGLB(seq_dir / "rigged.glb")
+        glb_names = [g.g.nodes[n].name for n in g.joint_nodes]
+        pruned = {names.index(glb_names[j]) for j in np.where(s1["frozen"])[0] if P[names.index(glb_names[j])] is not None}
+
+    def live(j):
+        while j in pruned:
+            j = P[j]
+        return j
+
+    # grown joints pruned in earlier rounds: do not grow them again
+    history = [json.load(open(f)) for f in sorted(out_dir.glob("g*.json"), key=lambda f: int(f.stem[1:]))
+               if f.stem[1:].isdigit() and f.stem != args.tag]
+    dead = [np.asarray(x["at"]) for h in history for x in h.get("pruned_joints", []) if x["name"].startswith("grow_")]
+    tol = args.regrow_tol * scale
+
+    added, rows, skipped = [], [], []
     n0 = len(J)
     J, Tl, mats = list(J), list(Tl), list(mats)
-    for r, idx in enumerate(regs[:args.max_new]):
+    for r, idx in enumerate(regs):
+        if len(added) >= args.max_new:
+            break
         w = e[idx]
         votes = np.bincount(dom[idx], weights=w, minlength=n0)
-        b = int(np.argmax(votes))
+        b = live(int(np.argmax(votes)))
         head, tail = J[b], Tl[b]
         # where the region attaches: its vertices nearest b's parent joint (toward the body; a jaw hinges at the back
         # of the mouth, while UniRig's muzzle bone may start at the nose)
@@ -288,10 +314,20 @@ def main():
             Tl.append(tip)
             P.append(b)
             kind = "branch"
+        if any(np.linalg.norm(J[-1] - q) < tol for q in dead):  # grown here before and pruned: the video did not need it
+            if kind == "split":
+                Tl[b] = Tl[-1].copy()
+                for c in range(len(P) - 1):
+                    if P[c] == k:
+                        P[c] = b
+            J.pop(), Tl.pop(), P.pop()
+            skipped.append({"region": r, "bone": names[b], "kind": kind})
+            print(f"region {r}: bone {names[b]} -> {kind} skipped (grown and pruned before)")
+            continue
         m = mats[b].copy()
         m[:3, 3] = J[-1]
         mats.append(m)
-        names.append(f"grow_{args.tag}_{r}")
+        names.append(f"grow_{args.tag}_{len(added)}")
         added.append(k)
         rows.append({"region": r, "verts": int(len(idx)), "score_sum": float(w.sum()), "score_mean": float(w.mean()),
                      **{f"{k}_mean": float(err[k].numpy()[idx].mean()) for k in err},
@@ -310,14 +346,15 @@ def main():
         order.append(j)
     for j in range(len(J)):
         visit(j)
+    order = [o for o in order if o not in pruned]
     new_of = {o: i for i, o in enumerate(order)}
-    n = len(J)
+    n = len(order)
     skin = np.zeros((d["skin"].shape[0], n), dtype=d["skin"].dtype)
     for i, o in enumerate(order):
         if o < n0:
             skin[:, i] = d["skin"][:, o]
     parents = np.empty(n, dtype=object)
-    parents[:] = [None if P[o] is None else new_of[P[o]] for o in order]
+    parents[:] = [None if P[o] is None else new_of[live(P[o])] for o in order]
     d.update(joints=np.asarray([J[o] for o in order], np.float32), tails=np.asarray([Tl[o] for o in order], np.float32),
              parents=parents, names=np.asarray([names[o] for o in order]),
              matrix_local=np.asarray([mats[o] for o in order], np.float32), skin=skin)
@@ -325,11 +362,19 @@ def main():
     if Path(args.dst).is_symlink():  # an earlier round's, linked into this step's folder read-only
         Path(args.dst).unlink()
     np.savez(args.dst, **d)
+    changed = bool(pruned or added)
     info = {"tag": args.tag, "signals": stats, "floors": floors, "k_mad": args.k_mad, "regions": rows,
-            "regions_found": len(regs), "joints_before": n0, "joints_after": n}
+            "regions_found": len(regs), "skipped": skipped, "joints_before": n0, "joints_after": n,
+            "pruned_joints": [{"name": names[j], "at": [float(x) for x in J[j]]} for j in sorted(pruned)],
+            "changed": changed}
+    if not changed:  # the next stage1 reuses this fit instead of fitting the same rig again (see steps.stage1)
+        import shutil
+        for f in ("stage1.npz", "stage1.json", "stage1_vs_video.mp4"):
+            if (seq_dir / f).exists():
+                shutil.copyfile(seq_dir / f, out_dir / f"{args.tag}_{f}")
     json.dump(info, open(out_dir / f"{args.tag}.json", "w"), indent=1)
     save_picture(seq, verts_t, torch.from_numpy(np.clip(score, 0, None)), regs[:args.max_new], out_dir / f"{args.tag}_error.png")
-    print(f"{n0} -> {n} joints; wrote {args.dst}")
+    print(f"{n0} -> {n} joints (pruned {len(pruned)}, grew {len(added)}); wrote {args.dst}")
 
 
 def save_picture(seq, verts_t, err, regs, path):

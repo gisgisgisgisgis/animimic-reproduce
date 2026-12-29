@@ -8,18 +8,24 @@ base: ../base.yaml
 name: paper_dog_errgrow
 inputs:
   dog: {steps: {video: {path: ~/animimic-davis/paper_refs/4_ref.mp4}}}
-steps: [video, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, errgrow, stage1@g1, arap, eval,
-        nvmetrics]
+steps: [video, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, errgrow, stage1@g1,
+        errgrow@g2, stage1@g2, errgrow@g3, stage1@g3, arap, eval, nvmetrics]
 fit: {fit_fov: true}
 frames: {masks: sam2}
 nvmetrics: {animal: dog, prompt: "a puppy walks, opens its mouth, flaps its ears and wags its tail"}
 densify: {mode: none, metric: inbody, spacing: 0.08}
 errgrow: {max_new: 4, k_mad: 3, min_verts: 0.0005}
+# loop: up to 3 rounds. Each stage1@g<n> also cuts by the video loss (merge_by loss), and the next errgrow removes
+# what it cut before growing, so the rig keeps only the joints the video needs. A round that changes nothing reuses
+# the last fit, so the rounds after it cost no fitting.
 variants:
-  f00_g1: {}
-  f20_base: {shape.ref_frame: 20, errgrow.skip: true, stage1@g1.skip: true}
-  f20_g1: {shape.ref_frame: 20}
+  f00_g1: &one {errgrow@g2.skip: true, stage1@g2.skip: true, errgrow@g3.skip: true, stage1@g3.skip: true}
+  f20_base: {shape.ref_frame: 20, errgrow.skip: true, stage1@g1.skip: true, <<: *one}
+  f20_g1: {shape.ref_frame: 20, <<: *one}
+  f20_loop: {shape.ref_frame: 20, stage1@g1.merge_by: loss, stage1@g1.merge_at: 1500, stage1@g2.merge_by: loss,
+             stage1@g2.merge_at: 1500, stage1@g3.merge_by: loss, stage1@g3.merge_at: 1500}
 site:
   title: 狗：依影片誤差長骨頭（UniRig 沒有下巴）
   note: 先用 UniRig 的骨架 fit 影片，找出 fit 和影片差最多的區域（追蹤點、輪廓、顏色），在那裡長或切一根骨頭，UniRig 重新算 skin，再 fit 一次。
-  labels: {f00_g1: 第 0 幀 mesh + 長骨頭, f20_base: 第 20 幀 mesh（UniRig）, f20_g1: 第 20 幀 mesh + 長骨頭}
+  labels: {f00_g1: 第 0 幀 mesh + 長骨頭, f20_base: 第 20 幀 mesh（UniRig）, f20_g1: 第 20 幀 mesh + 長骨頭（一輪）,
+          f20_loop: 第 20 幀 mesh + 長／砍骨頭（最多三輪）}

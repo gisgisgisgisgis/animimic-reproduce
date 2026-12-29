@@ -306,8 +306,29 @@ def bake(ctx):
 
 @step("stage1", gpu_mib=8000, replaces=("stage1.npz", "stage1.json", "stage1_vs_video.mp4"), result="stage1.json")
 def stage1(ctx):
+    """After an errgrow round that changed nothing (grow/<tag>.json changed: false), the fit of the same rig is reused."""
     d = str(ctx.dir)
+    last = last_grow_round(ctx.dir)
+    if last is not None and not last[1].get("changed", True) and not (ctx.dir / f"{last[0]}.used").exists():
+        tag = last[0]
+
+        def reuse(ctx):
+            for f in ("stage1.npz", "stage1.json", "stage1_vs_video.mp4"):
+                if (ctx.dir / "grow" / f"{tag}_{f}").exists():
+                    shutil.copyfile(ctx.dir / "grow" / f"{tag}_{f}", ctx.dir / f)
+            (ctx.dir / f"{tag}.used").touch()
+            print(f"errgrow round {tag} changed nothing: reusing its fit")
+        return [reuse]
     return [[ctx.py(), "scripts/run_animamimic.py", "--seq", d, "--out", d, "--device", "cuda", *ctx.args(ctx.s)]]
+
+
+def last_grow_round(folder):
+    """(tag, info) of the last errgrow round in a step folder (grow/g<n>.json), or None."""
+    rounds = [f for f in (Path(folder) / "grow").glob("g*.json") if f.stem[1:].isdigit()]
+    if not rounds:
+        return None
+    f = max(rounds, key=lambda f: int(f.stem[1:]))
+    return f.stem, json.load(open(f))
 
 
 @step("legfix", gpu_mib=8000, replaces=("stage1.npz", "stage1.json", "rigged.glb", "camera.json", "legfix"))
