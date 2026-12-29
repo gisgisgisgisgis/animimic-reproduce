@@ -192,7 +192,7 @@ def densify(ctx):
     ]
 
 
-@step("errgrow", gpu_mib=8000, replaces=("skin.fbx",))
+@step("errgrow", gpu_mib=8000, version=2, replaces=("skin.fbx",))
 def errgrow(ctx):
     """Grow or split bones where the last Stage 1 fit misses the video most (scripts/grow_from_error.py), then let
     UniRig predict the skin of the grown skeleton. Put a stage1 after it; repeat as errgrow@g2, stage1@g2, ...

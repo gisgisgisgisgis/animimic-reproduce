@@ -10,10 +10,12 @@ the surface by a few smoothing steps, since tracks are sparse.
 
 Regions: vertices whose error is above max(--abs_px, median + --k_mad x MAD), connected over the surface, at least
 --min_verts large. The worst --max_new regions (by summed error) each get one new joint:
-  the bone that drives the region now (skin-weight vote) is b. The pivot is where the region attaches: the mean of the
-  region's vertices nearest b's head, moved to the nearest point inside the body. If the pivot lies along b (not near
-  its ends and close to the bone), b is split there (a new joint on b, b's far part and children hang from it);
-  otherwise a new bone branches from b at the pivot, pointing to the region's error-weighted centre.
+  the bone that drives the region now (skin-weight vote) is b. If the region wraps around b's line (its centre is near
+  the line) it is a part of b that needs to bend on its own: starting past b's end (a tail tip), a child bone from b's
+  tail to the region's far end ("extend"); centred partway along b (an ear), b is split at the error-weighted middle
+  of the region ("split"; b's far part and its children hang from the new joint). Otherwise the region lies beside b (a lower jaw
+  under the muzzle bone): a new bone branches from b where the region attaches (the mean of its vertices nearest b's
+  parent joint, moved inside the body) to the region's error-weighted centre ("branch").
 UniRig's skin model then predicts the weights of the grown skeleton (pipeline step `errgrow`), and Stage 1 runs again.
 
   python scripts/grow_from_error.py --seq <seq> --src <seq>/skeleton_raw_data.before_densify.npz \\
@@ -237,26 +239,47 @@ def main():
         votes = np.bincount(dom[idx], weights=w, minlength=n0)
         b = int(np.argmax(votes))
         head, tail = J[b], Tl[b]
-        dist_head = np.linalg.norm(verts_raw[idx] - head, axis=1)
+        # where the region attaches: its vertices nearest b's parent joint (toward the body; a jaw hinges at the back
+        # of the mouth, while UniRig's muzzle bone may start at the nose)
+        anchor = J[P[b]] if P[b] is not None else head
+        dist_head = np.linalg.norm(verts_raw[idx] - anchor, axis=1)
         near = idx[np.argsort(dist_head)[:max(5, len(idx) // 20)]]
         pivot = inside[in_tree.query(verts_raw[near].mean(0))[1]]
         centre = inside[in_tree.query((verts_raw[idx] * w[:, None]).sum(0) / w.sum())[1]]
         seg = tail - head
         L = float(np.linalg.norm(seg))
-        u = float(np.clip((pivot - head) @ seg / max(L * L, 1e-12), 0, 1))
-        off = float(np.linalg.norm(head + u * seg - pivot))
+        axis = seg / max(L, 1e-12)
+        rel = verts_raw[idx] - head
+        u_v = rel @ axis / max(L, 1e-12)  # where each region vertex lies along b (0 head, 1 tail)
+        radial = np.linalg.norm(rel - np.outer(rel @ axis, axis), axis=1)
+        c_rel = (rel * w[:, None]).sum(0) / w.sum()
+        side = float(np.linalg.norm(c_rel - (c_rel @ axis) * axis))  # region centre's distance from b's line
+        # the middle of the region's error along b: where b should bend (an ear's error covers the whole ear)
+        um = float(np.average(np.clip(u_v, 0, 1.5), weights=w))
+        on_axis = side < 0.5 * float(np.percentile(radial, 90))
+        u, off = um, side
         k = len(J)
-        if args.split_band < u < 1 - args.split_band and off < 0.3 * L:
-            at = head + u * seg
+        if on_axis and um >= 1 - args.split_band:
+            # past b's end (a tail tip): a child from b's tail to the region's far end
+            at = tail.copy()
+            far = verts_raw[idx][np.argmax(u_v)]
+            J.append(at)
+            Tl.append(np.clip(inside[in_tree.query(far)[1]], lo, hi))
+            P.append(b)
+            kind = "extend"
+        elif on_axis and um > args.split_band:
+            # along b (an ear): split b in the middle of the error, so it can bend there
+            at = head + um * seg
             J.append(at)
             Tl.append(tail.copy())
             Tl[b] = at.copy()
             P.append(b)
             for c in range(len(P) - 1):  # b's children that start on its far part hang from the new joint
-                if P[c] == b and c != k and np.linalg.norm(J[c] - head) > np.linalg.norm(at - head):
+                if P[c] == b and np.linalg.norm(J[c] - head) > np.linalg.norm(at - head):
                     P[c] = k
             kind = "split"
         else:
+            # beside b (a lower jaw under the muzzle): a branch from where the region attaches, to its centre
             at = np.clip(pivot, lo, hi)
             J.append(at)
             tip = np.clip(centre, lo, hi)
@@ -272,7 +295,7 @@ def main():
         added.append(k)
         rows.append({"region": r, "verts": int(len(idx)), "score_sum": float(w.sum()), "score_mean": float(w.mean()),
                      **{f"{k}_mean": float(err[k].numpy()[idx].mean()) for k in err},
-                     "bone": names[b], "kind": kind, "new_joint": names[-1], "u_on_bone": u})
+                     "bone": names[b], "kind": kind, "new_joint": names[-1], "u_mid": u, "side": off, "on_axis": bool(on_axis)})
         print(f"region {r}: {len(idx)} verts, mean z {w.mean():.1f}, bone {names[b]} -> {kind} ({names[-1]})")
 
     # a parent must come before its children: reorder if a split re-parented earlier joints
