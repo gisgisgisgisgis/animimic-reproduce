@@ -117,3 +117,33 @@ def test_config_helpers():
     assert v["b[seed=1]"] == {"x": 1, "y": 2, "s.seed": 1}
     s = step_settings({"bake": {"a": 1}, "bake@two": {"b": 2}}, {"steps": {"bake": {"a": 3}}}, "bake@two")
     assert s == {"a": 3, "b": 2}
+
+
+OOM_LEFT = {"n": 0}
+
+
+@S.step("toy_oom")
+def toy_oom(ctx):
+    return [[sys.executable, "-c",
+             "import sys; n = int(sys.argv[1]);\n"
+             "print('torch.OutOfMemoryError: CUDA out of memory') if n > 0 else open(sys.argv[2], 'w').write('ok');\n"
+             "sys.exit(1 if n > 0 else 0)", str(OOM_LEFT["n"]), f"{ctx.dir}/oom.txt"]]
+
+
+def test_oom_is_retried(machine, tmp_path):
+    OOM_LEFT["n"] = 1  # fails once with an OOM message, then (re-planned command) succeeds
+    c = cfg(steps=["toy_src", "toy_oom"])
+    chains = plan(c)
+    r = Runner(c, machine, jobs=1, log=lambda *a: None)
+    orig = S.STEPS["toy_oom"].fn
+
+    def once(ctx):  # the second attempt builds its command after the first failed
+        cmds = orig(ctx)
+        OOM_LEFT["n"] = 0
+        return cmds
+    S.STEPS["toy_oom"].fn = once
+    try:
+        r.run(chains)
+    finally:
+        S.STEPS["toy_oom"].fn = orig
+    assert summary(chains)[1] and r.oom_tries and (tmp_path / "exp" / "toy" / "a" / "default" / "oom.txt").exists()
