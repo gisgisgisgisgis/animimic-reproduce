@@ -44,7 +44,11 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 #ref { position: absolute; right: 12px; top: 12px; width: min(36%, 420px); border: 1px solid var(--line); border-radius: 6px;
        background: var(--panel); overflow: hidden; }
 #ref video { display: block; width: 100%; }
-#ref div { font-size: 12px; color: var(--muted); padding: 3px 8px; }
+#ref .bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); padding: 3px 8px; }
+#ref .bar span { flex: 1; }
+#ref .bar button { font: inherit; font-size: 12px; padding: 1px 8px; cursor: pointer; }
+#ref.collapsed { width: auto; }
+#ref.collapsed video { display: none; }
 #hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px; pointer-events: none; }
 #drop { position: absolute; inset: 0; display: none; place-items: center; background: color-mix(in srgb, var(--sel) 12%, transparent);
         border: 2px dashed var(--sel); font-size: 18px; }
@@ -101,7 +105,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
     <div id="empty">把 rigged.glb 拖到這裡</div>
     <div id="drop">放開以開啟</div>
     <div id="tip"></div>
-    <div id="ref" hidden><video id="refVideo" muted playsinline preload="auto"></video><div id="refLabel">輸入影片</div></div>
+    <div id="ref" hidden><video id="refVideo" muted playsinline preload="auto"></video><div class="bar"><span id="refLabel">輸入影片</span><button id="refFold" type="button" aria-expanded="true">收起</button></div></div>
     <div id="hint">左鍵旋轉 · 右鍵平移 · 滾輪縮放 · 點關節看名稱</div>
   </main>
 </div>
@@ -261,10 +265,32 @@ async function load(model) {
   });
   scene.add(jointGroup);
   const lineGeo = new THREE.BufferGeometry();
-  const pairs = bones.map((b, i) => [bones.indexOf(b.parent), i]).filter(([p]) => p >= 0);
+  // segments [from, to, joint]: parent -> child, and a bone with no child joint -> its tail (meta.tails, in the
+  // mesh's bind space), an object hung on the bone so it follows the motion
+  const pairs = bones.map((b, i) => [b.parent, b, i]).filter(([p]) => bones.includes(p));
+  const tailMarks = [];
+  if (meta.tails && skinned) {
+    const inv = skinned.skeleton.boneInverses;
+    bones.forEach((b, i) => {
+      const t = meta.tails[b.name];
+      if (!t || bones.some((c) => c.parent === b)) return;
+      const o = new THREE.Object3D();
+      o.position.copy(new THREE.Vector3(...t).applyMatrix4(skinned.bindMatrix).applyMatrix4(inv[i]));
+      b.add(o);
+      pairs.push([b, o, i]);
+      const live = !frozen.has(b.name);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r * 0.75, 12, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
+      const ring = new THREE.Mesh(new THREE.SphereGeometry(r * 1.0, 12, 8),
+        new THREE.MeshBasicMaterial({ color: live ? colLive : colFrozen, depthTest: false, transparent: true }));
+      ring.renderOrder = 999; m.renderOrder = 1000;
+      jointGroup.add(ring, m);
+      tailMarks.push({ o, marks: [ring, m] });
+    });
+  }
   lineGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pairs.length * 6), 3));
   const lineCol = new Float32Array(pairs.length * 6);
-  pairs.forEach(([p, i], k) => { const c = frozen.has(bones[i].name) ? colFrozen : colLive; lineCol.set([c.r, c.g, c.b, c.r, c.g, c.b], k * 6); });
+  pairs.forEach(([, , i], k) => { const c = frozen.has(bones[i].name) ? colFrozen : colLive; lineCol.set([c.r, c.g, c.b, c.r, c.g, c.b], k * 6); });
   lineGeo.setAttribute("color", new THREE.BufferAttribute(lineCol, 3));
   const lineObj = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true }));
   lineObj.renderOrder = 998;
@@ -314,7 +340,7 @@ async function load(model) {
     row.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } };
     list.append(row);
   });
-  state = { root, meshes, bones, jointObjs, jointGroup, lineObj, pairs, mixer, action, duration, frozen, size, sel: -1,
+  state = { root, meshes, bones, jointObjs, jointGroup, lineObj, pairs, tailMarks, mixer, action, duration, frozen, size, sel: -1,
             frames: model.meta?.frames || 0, vframe: -1, videoUrl: model.meta?.video };
   // the input video beside the fit, shown at the fit's frame (site pages: meta.video, meta.frames)
   const vid = $("refVideo");
@@ -332,6 +358,11 @@ async function load(model) {
   $("ref").hidden = !(hasRef && $("showRef").checked);
   applyDisplay();
 }
+$("refFold").onclick = () => {
+  const folded = $("ref").classList.toggle("collapsed");
+  $("refFold").textContent = folded ? "展開" : "收起";
+  $("refFold").setAttribute("aria-expanded", String(!folded));
+};
 $("showRef").addEventListener("input", () => { $("ref").hidden = !(state && !$("refRow").hidden && $("showRef").checked); });
 
 function select(i) {
@@ -441,10 +472,11 @@ function tick() {
       label.position.copy(tmpV).add(new THREE.Vector3(0, state.size * 0.015, 0));
     });
     const pos = state.lineObj.geometry.attributes.position;
-    state.pairs.forEach(([p, i], k) => {
-      state.bones[p].getWorldPosition(tmpV); pos.setXYZ(2 * k, tmpV.x, tmpV.y, tmpV.z);
-      state.bones[i].getWorldPosition(tmpV); pos.setXYZ(2 * k + 1, tmpV.x, tmpV.y, tmpV.z);
+    state.pairs.forEach(([a, b], k) => {
+      a.getWorldPosition(tmpV); pos.setXYZ(2 * k, tmpV.x, tmpV.y, tmpV.z);
+      b.getWorldPosition(tmpV); pos.setXYZ(2 * k + 1, tmpV.x, tmpV.y, tmpV.z);
     });
+    state.tailMarks.forEach(({ o, marks }) => { o.getWorldPosition(tmpV); marks.forEach((m) => m.position.copy(tmpV)); });
     pos.needsUpdate = true;
   }
   controls.update();

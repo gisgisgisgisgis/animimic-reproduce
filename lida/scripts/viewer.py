@@ -72,6 +72,18 @@ def prepare(spec, motion=True, fps=None, cache=None, seq=None):
         if j.get("merge_by"):
             parts.append(f"切法 {j['merge_by']}")
         meta["info"] = "，".join(parts)
+    try:  # bones with no child joint end at a tail the glb does not store: from UniRig's npz, in the glb's mesh space
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from view_rig import leaf_tails
+        from animamimic.gltf_rig import RiggedGLB
+        g = RiggedGLB(glb)
+        rig = g.rig()
+        tails = leaf_tails(glb.parent, rig)
+        if tails:
+            meta["tails"] = {rig.names[j]: (t.numpy().astype(float) / g.scale + g.center).round(6).tolist()
+                             for j, t in tails.items()}
+    except Exception as e:  # noqa: BLE001  (the tails are a drawing aid; the model loads without them)
+        print(f"{name}: no bone tails ({e})")
     if npz.exists() and p.is_dir():
         import numpy as np
         d = np.load(npz)
