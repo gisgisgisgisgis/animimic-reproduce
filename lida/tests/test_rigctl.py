@@ -98,7 +98,7 @@ def test_learned_skin_drops_the_wrongly_skinned_vertices():
     w[wrong] = torch.tensor([0.2, 0.8])
     from animamimic.rig import Rig
     seq.rig = Rig(rig.joints, rig.parents, idx, w, rig.names)
-    res = fit(seq, iters=400, learn_skin="grown", skin_radius=0.3, skin_lr=0.1, **FAST)
+    res = fit(seq, iters=400, learn_skin="grown", skin_radius=0.3, **FAST)
     s = res["skin"]["w"][:, -2]  # the learned joint's column
     far = wrong & (x < -0.06)  # the vertices next to the elbow may stay blended
     assert s[far].max() < 0.3 and s[wrong].mean() < 0.25, s[wrong]

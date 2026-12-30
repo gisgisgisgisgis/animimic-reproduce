@@ -8,7 +8,7 @@ the mouth. Here, for each chosen joint j, a weight s_v in [0, 1] per vertex near
     vertex v follows j by s_v and the rest of its UniRig skin by 1 - s_v
     (the rest renormalized without j; if v had nothing but j, j's parent).
 
-s_v starts at UniRig's weight of j, so before any step the rig is UniRig's. Welded copies of a vertex (UV seams) share
+s_v (kept in [0, 1] after every step) starts at UniRig's weight of j, so before any step the rig is UniRig's. Welded copies of a vertex (UV seams) share
 one s. A smoothness term on mesh edges keeps s from breaking up. Vertices farther than `radius` from j's skin
 (w_j > 0.2) keep UniRig's weights, so the rest of the rig cannot change.
 """
@@ -52,8 +52,7 @@ class LocalSkin:
             s0 /= np.bincount(gi[group[cand]], minlength=len(groups))
             e = gi[edges]
             e = e[(e[:, 0] >= 0) & (e[:, 1] >= 0)]
-            s0 = np.clip(s0, 0.02, 0.98)
-            alphas.append(torch.tensor(np.log(s0 / (1 - s0)), dtype=rig.skin_w.dtype, device=dev))
+            alphas.append(torch.tensor(s0, dtype=rig.skin_w.dtype, device=dev))
             self.parts.append({
                 "j": j, "cand": torch.from_numpy(cand).to(dev), "gi": torch.from_numpy(gi[group[cand]]).to(dev),
                 "edges": torch.from_numpy(e).to(dev), "s0": torch.from_numpy(s0).to(dev, rig.skin_w.dtype),
@@ -65,7 +64,14 @@ class LocalSkin:
         return self.alpha
 
     def s(self, k):
-        return torch.sigmoid(self.alpha[k])
+        return self.alpha[k]
+
+    @torch.no_grad()
+    def project(self):
+        """After each optimizer step: keep the weights in [0, 1]. (The weights are optimized directly, not through a
+        sigmoid: a vertex UniRig gave ~0 would get almost no gradient through one, and could never be taken in.)"""
+        for a in self.alpha:
+            a.clamp_(0.0, 1.0)
 
     def rig(self, detach=False):
         """The rig with the current learned weights (two extra skin columns per joint: j and its parent)."""

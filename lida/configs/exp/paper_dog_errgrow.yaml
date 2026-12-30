@@ -35,10 +35,12 @@ variants:
               stage1@g3.merge_by: loss, stage1@g3.merge_at: 1500, stage1@g3.merge_cost: local}
   # s: the grown joints' skin weights near where they act are learned from the video in Stage 1 (learn_skin grown):
   # UniRig gave the grown jaw bone the whole muzzle, upper jaw included, so it could not open or close the mouth.
-  f20_g1s: {shape.ref_frame: 20, errgrow.focus: 1, stage1@g1.w_focus: 1.0, stage1@g1.learn_skin: grown, <<: *one}
+  f20_g1s: {shape.ref_frame: 20, errgrow.focus: 1, stage1@g1.w_focus: 1.0, stage1@g1.learn_skin: grown,
+            stage1@g1.skin_radius: 0.06, <<: *one}
   f20_loops: {shape.ref_frame: 20, errgrow.focus: 1, errgrow@g2.focus: 1, errgrow@g3.focus: 1,
               stage1@g1.w_focus: 1.0, stage1@g2.w_focus: 1.0, stage1@g3.w_focus: 1.0,
               stage1@g1.learn_skin: grown, stage1@g2.learn_skin: grown, stage1@g3.learn_skin: grown,
+              stage1@g1.skin_radius: 0.06, stage1@g2.skin_radius: 0.06, stage1@g3.skin_radius: 0.06,
               stage1@g1.merge_by: loss, stage1@g1.merge_at: 1500, stage1@g1.merge_cost: local,
               stage1@g2.merge_by: loss, stage1@g2.merge_at: 1500, stage1@g2.merge_cost: local,
               stage1@g3.merge_by: loss, stage1@g3.merge_at: 1500, stage1@g3.merge_cost: local}

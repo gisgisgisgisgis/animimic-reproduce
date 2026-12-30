@@ -41,10 +41,10 @@ class Stage1Config:
     w_focus: float = 0.0
     # Not in the paper (animamimic/skinlearn.py): learn the skin weights of these joints (grown: the ones errgrow
     # added) near where they act, from the video, together with the pose. skin_radius: how far from the joint's
-    # UniRig skin (fraction of the mesh size); skin_lr: Adam step of the weight logits; w_skin_smooth: on mesh edges.
+    # UniRig skin (fraction of the mesh size); skin_lr: Adam step of the weights; w_skin_smooth: on mesh edges.
     learn_skin: str = "none"
-    skin_radius: float = 0.03
-    skin_lr: float = 0.05
+    skin_radius: float = 0.06
+    skin_lr: float = 0.02
     w_skin_smooth: float = 1.0
     # Not in the paper (advisor, 2026-11-26): start from a dense rig and merge joints during the fit. At iteration
     # merge_at (-1 = off) the joints whose merge moves the surface least are merged one at a time (animamimic/
@@ -180,6 +180,8 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
         fit.opt.zero_grad()
         loss.backward()
         fit.opt.step()
+        if skin is not None:
+            skin.project()
         if hinge_joints is not None:
             project_to_hinge(r6d, t, hinge_joints, hinge_axis)
         if fit.frozen.any():
