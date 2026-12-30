@@ -19,6 +19,10 @@ fit: {fit_fov: true}
 frames: {masks: sam2}
 densify: {mode: none, metric: inbody, spacing: 0.08}
 errgrow: {max_new: 4, k_mad: 3, min_verts: 0.0005}
+# 1500 iterations, not 3000: the dog's fits stop improving after about 1200 (paper_dog_errgrow f00_g1s), so this
+# halves the time. Both variants use the same count.
+stage1: {iters: 1500}
+stage1@g1: {iters: 1500}
 variants:
   base: {errgrow.skip: true, stage1@g1.skip: true}
   g1s: {errgrow.focus: 1, stage1@g1.w_focus: 1.0, stage1@g1.learn_skin: grown, stage1@g1.skin_radius: 0.06}
