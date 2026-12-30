@@ -6,7 +6,8 @@ and from the side. Run in the `animamimic` env:
 Each vertex is colored by its skin weights (a blend of its joints' colors), so a sharp color edge is a
 place where the weights jump from one joint to another across one edge. The weights are smoothed the
 same way Stage 1 smooths them (`--skin_smooth`, default 30, as in the runs). The title gives the median
-vertex-to-bone distance (prep_01 refuses a rig above 0.15; correct rigs measured about 0.045).
+vertex-to-bone distance (prep_01 refuses a rig above 0.15; correct rigs measured about 0.045). A bone with no
+child joint (a head, a tail tip) is drawn to its tail, from skeleton/raw_data.npz, ending in an open dot.
 """
 import argparse
 import colorsys
@@ -51,7 +52,35 @@ def render_colors(mesh, cam, colors):
     return rgb[0].clamp(0, 1).numpy()
 
 
-def draw(ax, cam, mesh, colors, joints, parents, title):
+def leaf_tails(seq, rig):
+    """{joint index: tail position} for the bones with no child joint, in the mesh's frame, or {} if unknown.
+
+    A bone runs from its joint (head) to its tail. Between a joint and its child the drawing shows the bone, but a
+    bone with no child (a head, a tail tip, a jaw) ends at a tail that only UniRig's skeleton npz keeps
+    (skeleton/raw_data.npz, in UniRig's frame); the glb has no node there."""
+    raw_path = seq / "skeleton" / "raw_data.npz"
+    if not raw_path.exists() or not rig.names:
+        return {}
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from densify_skeleton import load_source_rig
+    raw = dict(np.load(raw_path, allow_pickle=True))
+    if "tails" not in raw:
+        return {}
+    try:
+        M = load_source_rig(seq / "rigged.glb", raw)[0]  # mesh frame (homogeneous row) -> npz frame
+    except SystemExit:
+        return {}
+    raw_names = [str(n) for n in raw["names"]]
+    has_child = {p for p in rig.parents if p >= 0}
+    inv = np.linalg.inv(M[:3])
+    out = {}
+    for j, n in enumerate(rig.names):
+        if j not in has_child and n in raw_names:
+            out[j] = torch.tensor((raw["tails"][raw_names.index(n)] - M[3]) @ inv, dtype=rig.joints.dtype)
+    return out
+
+
+def draw(ax, cam, mesh, colors, joints, parents, title, tails=None):
     ax.imshow(render_colors(mesh, cam, colors), extent=(0, cam.image_size, cam.image_size, 0))
     jp, _ = cam.project(joints)
     jp = jp.numpy()
@@ -59,6 +88,13 @@ def draw(ax, cam, mesh, colors, joints, parents, title):
         if p >= 0:
             ax.plot(jp[[j, p], 0], jp[[j, p], 1], color="white", lw=3.2, solid_capstyle="round")
             ax.plot(jp[[j, p], 0], jp[[j, p], 1], color="#111", lw=1.4, solid_capstyle="round")
+    if tails:  # bones with no child joint: from the joint to the bone's tail, ending in an open dot
+        tp = cam.project(torch.stack(list(tails.values())))[0].numpy()
+        for (j, _), t in zip(tails.items(), tp):
+            seg = np.stack([jp[j], t])
+            ax.plot(seg[:, 0], seg[:, 1], color="white", lw=3.2, solid_capstyle="round")
+            ax.plot(seg[:, 0], seg[:, 1], color="#111", lw=1.4, solid_capstyle="round")
+        ax.scatter(tp[:, 0], tp[:, 1], s=14, c="white", edgecolors="#111", linewidths=1.0, zorder=5)
     ax.scatter(jp[:, 0], jp[:, 1], s=14, c="#111", edgecolors="white", linewidths=0.8, zorder=5)
     ax.set_xlim(0, cam.image_size)
     ax.set_ylim(cam.image_size, 0)
@@ -84,14 +120,16 @@ def main():
     dense = torch.zeros(len(mesh.verts), K).scatter_add_(1, rig.skin_idx.long(), rig.skin_w.float())
     colors = np.clip(dense.numpy() @ joint_colors(K), 0, 1)
     offset = float(bone_distance(rig, mesh.verts).median())
+    tails = leaf_tails(seq, glb.rig())  # before smoothing: the glb's joint names
 
     cam = Camera.from_json(seq / "camera.json", torch.device("cpu"))
     cam.image_size = args.size
     views = [("輸入視角", cam), ("側面 90°", side_camera(cam, 90.0)), ("−45°", side_camera(cam, -45.0))]
-    plt.rcParams["font.family"] = ["PingFang TC", "Heiti TC", "Arial Unicode MS", "sans-serif"]
+    plt.rcParams["font.family"] = ["PingFang TC", "Heiti TC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Arial Unicode MS",
+                                  "sans-serif"]
     fig, axes = plt.subplots(1, len(views), figsize=(4.2 * len(views), 4.6), dpi=110)
     for ax, (name, c) in zip(axes, views):
-        draw(ax, c, mesh, colors, rig.joints, rig.parents, name)
+        draw(ax, c, mesh, colors, rig.joints, rig.parents, name, tails)
     label = args.label or seq.name
     fig.suptitle(f"{label}：{K} 個關節，{len(mesh.verts):,} 個頂點，頂點到骨頭距離中位數 {offset:.3f}", fontsize=12)
     fig.tight_layout()
