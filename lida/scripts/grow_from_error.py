@@ -225,6 +225,8 @@ def main():
     ap.add_argument("--regrow_tol", type=float, default=0.03, help="do not grow a joint again within this distance "
                     "(fraction of the model size) of a grown joint that was pruned")
     ap.add_argument("--focus", type=int, default=0, help="1: write grow/<tag>_focus.npz for Stage 1's w_focus term")
+    ap.add_argument("--no_grow", type=int, default=0, help="1: a control: choose the regions and placements as usual "
+                    "(and write the focus map), but keep the rig as it is, so the next Stage 1 differs only by w_focus")
     ap.add_argument("--focus_dilate", type=float, default=1 / 48, help="focus map dilation, fraction of the image size")
     ap.add_argument("--device", default="cuda")
     args = ap.parse_args()
@@ -289,6 +291,7 @@ def main():
     added, rows, skipped, acted = [], [], [], []
     n0 = len(J)
     J, Tl, mats = list(J), list(Tl), list(mats)
+    kept = (list(J), [x.copy() for x in Tl], list(P), list(mats), list(names))
     for r, idx in enumerate(regs):
         if len(added) >= args.max_new:
             break
@@ -366,6 +369,9 @@ def main():
                      "bone": names[b], "kind": kind, "new_joint": names[-1], "u_mid": u, "side": off, "on_axis": bool(on_axis)})
         print(f"region {r}: {len(idx)} verts, mean z {w.mean():.1f}, bone {names[b]} -> {kind} ({names[-1]})")
 
+    if args.no_grow:  # control: the same regions (acted, focus), the rig unchanged
+        J, Tl, P, mats, names = kept
+        added = []
     # a parent must come before its children: reorder if a split re-parented earlier joints
     order, seen = [], set()
 
@@ -408,11 +414,11 @@ def main():
                     focus_v |= prev
         fmap = focus_map(seq, verts_t, focus_v, args.focus_dilate)
         np.savez_compressed(out_dir / f"{args.tag}_focus.npz", verts=focus_v, map=fmap)
-    changed = bool(pruned or added)
+    changed = bool(pruned or added or (args.no_grow and acted and args.focus))  # control: refit with w_focus
     info = {"tag": args.tag, "signals": stats, "floors": floors, "k_mad": args.k_mad, "regions": rows,
             "regions_found": len(regs), "skipped": skipped,
             "focus_verts": int(focus_v.sum()), "focus_px_per_frame": float(fmap.reshape(len(fmap), -1).sum(1).mean()), "joints_before": n0, "joints_after": n,
-            "pruned_joints": [{"name": names[j], "at": [float(x) for x in J[j]]} for j in sorted(pruned)],
+            "no_grow": bool(args.no_grow), "pruned_joints": [{"name": names[j], "at": [float(x) for x in J[j]]} for j in sorted(pruned)],
             "changed": changed}
     if not changed:  # the next stage1 reuses this fit instead of fitting the same rig again (see steps.stage1)
         import shutil
