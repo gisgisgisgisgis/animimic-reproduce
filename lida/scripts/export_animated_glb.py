@@ -20,7 +20,7 @@ from pygltflib import GLTF2, Accessor, Animation, AnimationChannel, AnimationCha
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from animamimic.gltf_rig import RiggedGLB, _node_local  # noqa: E402
+from animamimic.gltf_rig import RiggedGLB, _accessor, _node_local  # noqa: E402
 from animamimic.rig import forward_kinematics  # noqa: E402
 
 
@@ -93,6 +93,9 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--name", default="animamimic")
     ap.add_argument("--keep_original", action="store_true", help="keep the asset's own animations after ours")
+    ap.add_argument("--baked", type=int, default=1,
+                    help="1: the mesh gets the bake step's texture (texture_baked.*, the one the metrics render), when "
+                         "the seq has it; 0: keep the rigged.glb's frame-0 projection (its far side copies the near side)")
     args = ap.parse_args()
 
     glb = RiggedGLB(Path(args.seq) / "rigged.glb")
@@ -132,6 +135,9 @@ def main():
         g.accessors.append(acc)
         return len(g.accessors) - 1
 
+    baked = args.baked and (Path(args.seq) / "texture_baked.npz").exists()
+    if baked:
+        src = use_baked_texture(g, blob, Path(args.seq), add_accessor)
     time_acc = add_accessor(times[:, None], "SCALAR", minmax=True)
     anim = Animation(name=args.name, samplers=[], channels=[])
     max_scale_dev = 0.0
@@ -165,9 +171,66 @@ def main():
         raw = posed / back.scale + back.center
         raw = raw @ Winv[:3, :3].T + Winv[:3, 3]
         posed = (raw - back.center) * back.scale
-    err = np.abs(posed - data["verts"]).max() if "verts" in data else float("nan")
+    err = np.abs(posed - (data["verts"][:, src] if baked else data["verts"])).max() if "verts" in data else float("nan")
     print(f"wrote {out} | {T} keys over {args.duration:.2f} s, {len(glb.joint_nodes)} joints | "
+          f"{'baked texture' if baked else 'frame-0 projection'} | "
           f"round-trip max vertex error {err:.2e} (normalized units) | scale drift {max_scale_dev:.1e}")
+
+
+def use_baked_texture(g, blob, seq, add_accessor):
+    """Swap the skinned mesh for the bake step's copy of it: the same surface with its own UV atlas
+    (texture_baked.npz: uv, faces, src_idx into the rigged.glb's vertices) and texture_baked.png. Each baked
+    vertex keeps the position and skin of its source vertex. Returns src_idx."""
+    d = np.load(seq / "texture_baked.npz")
+    src, faces, uv = d["src_idx"].astype(np.int64), d["faces"].astype(np.int64), d["uv"].astype(np.float32)
+    node = next(n for n in g.nodes if n.skin == 0 and n.mesh is not None)
+    prims = g.meshes[node.mesh].primitives
+    if len([n for n in g.nodes if n.skin == 0 and n.mesh is not None]) > 1:
+        raise SystemExit("--baked: more than one skinned mesh node")
+    pos = np.concatenate([_accessor(g, blob, p.attributes.POSITION) for p in prims]).astype(np.float32)
+    joints = np.concatenate([_accessor(g, blob, p.attributes.JOINTS_0) for p in prims]).astype(np.uint16)
+    weights = np.concatenate([_accessor(g, blob, p.attributes.WEIGHTS_0) for p in prims]).astype(np.float32)
+    P = pos[src]
+    # smooth normals, shared across the atlas seams (summed per source vertex)
+    fn = np.cross(P[faces[:, 1]] - P[faces[:, 0]], P[faces[:, 2]] - P[faces[:, 0]])
+    vn = np.zeros((len(pos), 3))
+    for k in range(3):
+        np.add.at(vn, src[faces[:, k]], fn)
+    N = (vn / np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12))[src]
+
+    def add_raw(arr, ctype, kind, target=None):
+        nonlocal blob
+        arr = np.ascontiguousarray(arr)
+        while len(blob) % 4:
+            blob += b"\x00"
+        g.bufferViews.append(BufferView(buffer=0, byteOffset=len(blob), byteLength=arr.nbytes, target=target))
+        blob += arr.tobytes()
+        g.accessors.append(Accessor(bufferView=len(g.bufferViews) - 1, componentType=ctype, count=len(arr), type=kind))
+        return len(g.accessors) - 1
+
+    a_pos = add_accessor(P, "VEC3")
+    g.accessors[a_pos].min, g.accessors[a_pos].max = P.min(0).tolist(), P.max(0).tolist()
+    prim = prims[0]
+    prim.attributes.POSITION = a_pos
+    prim.attributes.NORMAL = add_accessor(N.astype(np.float32), "VEC3")
+    prim.attributes.TEXCOORD_0 = add_accessor(np.c_[uv[:, 0], 1.0 - uv[:, 1]], "VEC2")  # glTF v points down
+    prim.attributes.JOINTS_0 = add_raw(joints[src], 5123, "VEC4")
+    prim.attributes.WEIGHTS_0 = add_accessor(weights[src], "VEC4")
+    for name in ("TANGENT", "COLOR_0", "TEXCOORD_1"):
+        if getattr(prim.attributes, name, None) is not None:
+            setattr(prim.attributes, name, None)
+    prim.indices = add_raw(faces.astype(np.uint32).ravel(), 5125, "SCALAR")
+    g.meshes[node.mesh].primitives = [prim]
+    png = (seq / "texture_baked.png").read_bytes()
+    add_raw(np.frombuffer(png, np.uint8), 5121, "SCALAR")
+    g.accessors.pop()  # only the buffer view is needed for the image
+    from pygltflib import Image as GImage, Material, PbrMetallicRoughness, Texture, TextureInfo
+    g.images.append(GImage(bufferView=len(g.bufferViews) - 1, mimeType="image/png"))
+    g.textures.append(Texture(source=len(g.images) - 1, sampler=0 if g.samplers else None))
+    g.materials.append(Material(name="baked", pbrMetallicRoughness=PbrMetallicRoughness(
+        baseColorTexture=TextureInfo(index=len(g.textures) - 1), metallicFactor=0.0, roughnessFactor=0.9)))
+    prim.material = len(g.materials) - 1
+    return src
 
 
 def _ancestors(glb, n):
