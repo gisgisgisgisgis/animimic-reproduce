@@ -1,0 +1,28 @@
+# The dog's errgrow (paper_dog_errgrow f00_base / f00_g1s) on two more clips from the AnimaMimic project page
+# (static/videos/comparison): a cartoon baby dragon (3_ref: flaps and spreads its wings, opens its mouth wide, turns
+# its head) and a sauropod (1_ref: swings its long neck and tail, opens its mouth). Rest mesh from frame 0.
+#   python scripts/run.py configs/exp/paper_demo_errgrow.yaml -m gpu9
+base: ../base.yaml
+name: paper_demo_errgrow
+inputs:
+  dragon:
+    steps:
+      video: {path: ~/animimic-davis/paper_refs/3_ref.mp4}
+      nvmetrics: {animal: dragon, prompt: "a baby dragon flaps and spreads its wings, opens its mouth and turns its head"}
+  sauropod:
+    steps:
+      video: {path: ~/animimic-davis/paper_refs/1_ref.mp4}
+      nvmetrics: {animal: dinosaur, prompt: "a sauropod dinosaur swings its long neck and tail and opens its mouth"}
+steps: [video, shape, fit, unirig, frames, tracks, depth, tet, densify, bake, stage1, errgrow, stage1@g1,
+        arap, eval, nvmetrics]
+fit: {fit_fov: true}
+frames: {masks: sam2}
+densify: {mode: none, metric: inbody, spacing: 0.08}
+errgrow: {max_new: 4, k_mad: 3, min_verts: 0.0005}
+variants:
+  base: {errgrow.skip: true, stage1@g1.skip: true}
+  g1s: {errgrow.focus: 1, stage1@g1.w_focus: 1.0, stage1@g1.learn_skin: grown, stage1@g1.skin_radius: 0.06}
+site:
+  title: 小龍和蜥腳類恐龍：依影片誤差長骨頭
+  note: 和狗相同的做法（第 0 幀 mesh）。先用 UniRig 的骨架 fit 影片，在 fit 和影片差最多的區域長或切一根骨頭，再 fit 一次，新骨頭附近的 skin 由影片學。
+  labels: {base: UniRig 原始骨架, g1s: 長骨頭（一輪）+ 區域加權 + 影片學局部 skin}
