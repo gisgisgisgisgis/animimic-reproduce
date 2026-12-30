@@ -26,7 +26,11 @@ stage1@g1: {iters: 1500}
 variants:
   base: {errgrow.skip: true, stage1@g1.skip: true}
   g1s: {errgrow.focus: 1, stage1@g1.w_focus: 1.0, stage1@g1.learn_skin: grown, stage1@g1.skin_radius: 0.06}
+  # control for g1s: the same regions and focus term, no bone grown (errgrow no_grow)
+  focusonly: {errgrow.focus: 1, errgrow.no_grow: 1, stage1@g1.w_focus: 1.0, stage1@g1.learn_skin: grown,
+              stage1@g1.skin_radius: 0.06}
 site:
   title: 小龍和蜥腳類恐龍：依影片誤差長骨頭
   note: 和狗相同的做法（第 0 幀 mesh）。先用 UniRig 的骨架 fit 影片，在 fit 和影片差最多的區域長或切一根骨頭，再 fit 一次，新骨頭附近的 skin 由影片學。
-  labels: {base: UniRig 原始骨架, g1s: 長骨頭（一輪）+ 區域加權 + 影片學局部 skin}
+  labels: {base: UniRig 原始骨架, g1s: 長骨頭（一輪）+ 區域加權 + 影片學局部 skin,
+          focusonly: 對照：同區域加權、不長骨頭}
