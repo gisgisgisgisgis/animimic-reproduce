@@ -41,6 +41,10 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .joint .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
 #view { position: relative; min-width: 0; }
 #view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#ref { position: absolute; right: 12px; top: 12px; width: min(36%, 420px); border: 1px solid var(--line); border-radius: 6px;
+       background: var(--panel); overflow: hidden; }
+#ref video { display: block; width: 100%; }
+#ref div { font-size: 12px; color: var(--muted); padding: 3px 8px; }
 #hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 12px; pointer-events: none; }
 #drop { position: absolute; inset: 0; display: none; place-items: center; background: color-mix(in srgb, var(--sel) 12%, transparent);
         border: 2px dashed var(--sel); font-size: 18px; }
@@ -88,6 +92,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
         <input type="range" id="frame" min="0" max="1000" value="0" aria-label="時間">
         <span id="frameLabel">0.00 s</span>
       </div>
+      <label class="row" id="refRow" hidden><input type="checkbox" id="showRef" checked> 對照輸入影片（同一幀）</label>
     </div>
     <input id="jointFilter" type="search" placeholder="搜尋關節" aria-label="搜尋關節">
     <div id="joints" role="list"></div>
@@ -96,6 +101,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
     <div id="empty">把 rigged.glb 拖到這裡</div>
     <div id="drop">放開以開啟</div>
     <div id="tip"></div>
+    <div id="ref" hidden><video id="refVideo" muted playsinline preload="auto"></video><div id="refLabel">輸入影片</div></div>
     <div id="hint">左鍵旋轉 · 右鍵平移 · 滾輪縮放 · 點關節看名稱</div>
   </main>
 </div>
@@ -308,9 +314,25 @@ async function load(model) {
     row.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } };
     list.append(row);
   });
-  state = { root, meshes, bones, jointObjs, jointGroup, lineObj, pairs, mixer, action, duration, frozen, size, sel: -1 };
+  state = { root, meshes, bones, jointObjs, jointGroup, lineObj, pairs, mixer, action, duration, frozen, size, sel: -1,
+            frames: model.meta?.frames || 0, vframe: -1, videoUrl: model.meta?.video };
+  // the input video beside the fit, shown at the fit's frame (site pages: meta.video, meta.frames)
+  const vid = $("refVideo");
+  const hasRef = !!(mixer && model.meta?.video && state.frames > 1);
+  $("refRow").hidden = !hasRef;
+  if (vid.dataset.url) { URL.revokeObjectURL(vid.dataset.url); delete vid.dataset.url; }
+  vid.removeAttribute("src"); vid.load();
+  if (hasRef) {  // the whole file as a blob: seeking needs Range requests, which simple servers do not answer
+    const want = model.meta.video;
+    fetch(want).then((r) => r.ok ? r.blob() : null).then((b) => {
+      if (!b || state?.videoUrl !== want) return;
+      vid.dataset.url = URL.createObjectURL(b); vid.src = vid.dataset.url; state.vframe = -1;
+    }).catch(() => { $("refRow").hidden = true; $("ref").hidden = true; });
+  }
+  $("ref").hidden = !(hasRef && $("showRef").checked);
   applyDisplay();
 }
+$("showRef").addEventListener("input", () => { $("ref").hidden = !(state && !$("refRow").hidden && $("showRef").checked); });
 
 function select(i) {
   if (!state) return;
@@ -402,6 +424,16 @@ function tick() {
       $("frame").value = String(Math.round((state.mixer.time % state.duration) / state.duration * 1000));
     }
     if (state.mixer) $("frameLabel").textContent = `${(state.mixer.time % state.duration).toFixed(2)} s`;
+    const vid = $("refVideo");
+    if (state.mixer && state.frames > 1 && !$("ref").hidden && vid.readyState >= 1 && vid.duration) {
+      const T = state.frames, t = state.mixer.time % state.duration;
+      const k = Math.min(T - 1, Math.round(t / state.duration * (T - 1)));
+      if (k !== state.vframe) {  // the video's frame k: the middle of its k-th of T equal slices
+        state.vframe = k;
+        vid.currentTime = (k + 0.5) / T * vid.duration;
+        $("refLabel").textContent = `輸入影片 · 第 ${k} 幀 / ${T}`;
+      }
+    }
     state.root.updateMatrixWorld(true);
     state.jointObjs.forEach(({ sphere, label }, i) => {
       state.bones[i].getWorldPosition(tmpV);

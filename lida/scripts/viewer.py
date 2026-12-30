@@ -81,6 +81,7 @@ def prepare(spec, motion=True, fps=None, cache=None, seq=None):
         if motion and "r6d" in d:
             T = d["r6d"].shape[0]
             rate = fps or fps_of(folder) or fps_of(seq) or 10.0
+            meta["frames"] = int(T)
             out = Path(cache) / f"{name}.glb"
             subprocess.run([sys.executable, str(ROOT / "scripts" / "export_animated_glb.py"), "--seq", str(seq),
                             "--stage1", str(npz), "--duration", str((T - 1) / rate), "--out", str(out)],

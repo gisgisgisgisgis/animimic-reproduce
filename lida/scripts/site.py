@@ -212,6 +212,8 @@ def build_3d(dst, items, motion):
                 print(f"    3D skipped for {it['name']}: {e}")
                 continue
             shutil.copyfile(m["glb_path"], dst / f"{it['name']}.glb")
+            if (dst.parent / "media" / it["name"] / "input.mp4").exists():  # the input video, shown beside the fit
+                m["meta"]["video"] = f"../media/{it['name']}/input.mp4"
             m["meta"]["info"] = " · ".join(x for x in (it["label"], m["meta"].get("info")) if x)
             index.append({"name": it["name"], "url": f"{it['name']}.glb", "meta": m["meta"]})
     if not index:
