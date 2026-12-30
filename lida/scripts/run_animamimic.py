@@ -72,6 +72,12 @@ def main():
     for k in ("grow_from", "grow_batch", "grow_tau", "grow_rounds", "grow_patience"):
         d = getattr(Stage1Config, k)
         ap.add_argument(f"--{k}", type=type(d), default=d, help="growcut: see Stage1Config")
+    ap.add_argument("--w_focus", type=float, default=Stage1Config.w_focus, help="weight of the focus-region term")
+    ap.add_argument("--focus", default=None, help="focus npz (map: (T, H, W)); default with --w_focus > 0: the last "
+                    "errgrow round's <seq>/grow/g<n>_focus.npz")
+    ap.add_argument("--merge_cost", default=Stage1Config.merge_cost, choices=["global", "local"])
+    ap.add_argument("--merge_eps_local", type=float, default=Stage1Config.merge_eps_local,
+                    help="merge_cost local: cut a joint when its freezing raises the error where it acts by less")
     ap.add_argument("--leg_hinge", action="store_true",
                     help="not in the paper: hold the leg joints to front-back swings (animamimic/legs.py)")
     ap.add_argument("--seed", type=int, default=0, help="torch seed for Stage 1's frame batches")
@@ -107,8 +113,10 @@ def main():
                             merge_refit=args.merge_refit, merge_batch=args.merge_batch, merge_topk=args.merge_topk,
                             grow_from=args.grow_from, grow_batch=args.grow_batch, grow_tau=args.grow_tau,
                             grow_rounds=args.grow_rounds, grow_patience=args.grow_patience,
-                            leg_hinge=args.leg_hinge, leg_belly=args.leg_belly)
-        res1 = run_stage1(seq, cfg1, device, args.backend)
+                            leg_hinge=args.leg_hinge, leg_belly=args.leg_belly, w_focus=args.w_focus,
+                            merge_cost=args.merge_cost, merge_eps_local=args.merge_eps_local)
+        focus = load_focus(args, seq, device) if args.w_focus > 0 else None
+        res1 = run_stage1(seq, cfg1, device, args.backend, focus=focus)
         np.savez(out / "stage1.npz", r6d=res1["r6d"].cpu().numpy(), t=res1["t"].cpu().numpy(), verts=res1["verts"].cpu().numpy(),
                  frozen=res1["frozen"].numpy())
         json.dump({"history": res1["history"], "config": res1["config"], "skin_smooth": args.skin_smooth,
@@ -132,6 +140,24 @@ def main():
                  tet_x=res2["tet_x"].numpy())
         json.dump({"history": res2["history"], "config": res2["config"], "E_from": args.stage2_E}, open(out / "stage2.json", "w"), indent=2)
         save_preview(seq, res2["verts"], device, args.backend, out / "stage2_vs_video.mp4", args.sigma)
+
+
+def load_focus(args, seq, device):
+    import torch.nn.functional as F
+    path = args.focus
+    if path is None:
+        rounds = [f for f in (Path(args.seq) / "grow").glob("g*_focus.npz") if f.stem[1:-6].isdigit()]
+        if not rounds:
+            raise SystemExit("--w_focus > 0 but no --focus and no grow/g<n>_focus.npz in the sequence")
+        path = max(rounds, key=lambda f: int(f.stem[1:-6]))
+    m = torch.from_numpy(np.load(path)["map"]).float().to(device)
+    if m.shape[0] != seq.num_frames:
+        raise SystemExit(f"{path}: {m.shape[0]} frames, the sequence has {seq.num_frames}")
+    size = seq.camera.image_size
+    if m.shape[-1] != size:
+        m = F.interpolate(m[:, None], size=(size, size), mode="nearest")[:, 0]
+    print(f"focus: {path}, {float(m.flatten(1).sum(1).mean()):.0f} pixels per frame")
+    return m
 
 
 if __name__ == "__main__":

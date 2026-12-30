@@ -7,7 +7,7 @@ from .losses import (
     depth_loss, mean_depth_loss, normalize_depth_targets, point_positions, pose_regularization, smooth_loss, track_loss,
 )
 from .legs import lateral_axis, leg_joints, out_of_plane_deg, project_to_hinge, split_legs
-from .merge import VideoTerms
+from .merge import VideoTerms, focus_loss
 from .rigctl import Fit, make_controller
 from .render import build_renderer
 from .rig import IDENTITY_6D, forward_kinematics, identity_pose, linear_blend_skinning
@@ -34,6 +34,10 @@ class Stage1Config:
     # Not in the paper: keep every mesh edge near its rest length (squared relative change). Stops leaf
     # joints that few tracks constrain (snout tip, ear tips, paws) from twisting the surface around them.
     w_rigid: float = 0.0
+    # Not in the paper: an extra L_rgb + L_mask averaged only over a per-frame image region (`focus`, (T, H, W) in
+    # 0-1; errgrow writes one around the parts it grew bones for). A mouth is a few hundred of the image's pixels, so
+    # in the whole-image mean its error, and the pull on a new jaw bone, is lost.
+    w_focus: float = 0.0
     # Not in the paper (advisor, 2026-11-26): start from a dense rig and merge joints during the fit. At iteration
     # merge_at (-1 = off) the joints whose merge moves the surface least are merged one at a time (animamimic/
     # merge.py) until merge_to joints are left or the next merge would move the surface by merge_tol or more
@@ -54,6 +58,12 @@ class Stage1Config:
     merge_refit: int = 100
     merge_batch: float = 0.1
     merge_topk: int = 2
+    # merge_cost="local" (not in the paper): judge a joint by the image error it holds down where it acts. The cost is
+    # the rise of the per-pixel colour + mask error over the pixels its freezing changes (top-k frame mean), and a
+    # joint is cut when that is below merge_eps_local. The global cost (merge_eps x the whole video loss) cuts a jaw
+    # or an ear because its pixels are a small part of the loss, however wrong they become.
+    merge_cost: str = "global"
+    merge_eps_local: float = 0.03
     # merge_by="growcut" (not in the paper; animamimic/rigctl.py): start from grow_from's joints (original = the rig
     # before densify_skeleton.py), and from merge_at (0 if -1) run rounds every merge_refit iterations that cut joints
     # as merge_by="loss" does and grow back the frozen joints with the largest video-loss gradient (grow_batch x live
@@ -71,7 +81,8 @@ class Stage1Config:
     leg_belly: float = 0.6
 
 
-def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_every=100, log=print):
+def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_every=100, log=print, focus=None):
+    """focus: (T, H, W) image weights for the w_focus term, or None."""
     T, rig, mesh, cam, tr = seq.num_frames, seq.rig, seq.mesh, seq.camera, seq.tracks
     renderer = build_renderer(mesh, cam, device, backend, cfg.sigma)
     edges = torch.cat([mesh.faces[:, [0, 1]], mesh.faces[:, [1, 2]], mesh.faces[:, [2, 0]]]).long()
@@ -98,7 +109,8 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
     vt = None
     if ctl.needs_video:
         vt = VideoTerms(renderer, mesh.faces, cam, tr, z_target, seq.mask, seq.rgb,
-                        {"track": cfg.w_track, "depth": cfg.w_depth, "mask": cfg.w_mask, "rgb": cfg.w_rgb}, cfg.depth_mode)
+                        {"track": cfg.w_track, "depth": cfg.w_depth, "mask": cfg.w_mask, "rgb": cfg.w_rgb,
+                         "focus": cfg.w_focus}, cfg.depth_mode, focus if cfg.w_focus > 0 else None)
     fit = Fit(rig, mesh.verts, r6d, t, frozen, identity, cfg, vt, lambda: torch.optim.Adam([r6d, t], lr=cfg.lr), log)
     ctl.setup(fit)
     hinge_joints, hinge_axis = None, None
@@ -137,6 +149,8 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
         terms["mask"] = (mask_pred - seq.mask[frames]).abs().mean()
         if rgb_pred is not None:
             terms["rgb"] = (rgb_pred - seq.rgb[frames]).abs().mean()
+        if focus is not None and cfg.w_focus > 0:
+            terms["focus"] = focus_loss(rgb_pred, mask_pred, seq.rgb[frames], seq.mask[frames], focus[frames]).mean()
 
         loss = sum(getattr(cfg, f"w_{k}") * v for k, v in terms.items())
         fit.opt.zero_grad()

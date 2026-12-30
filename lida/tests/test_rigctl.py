@@ -8,7 +8,9 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from strip import make_strip  # noqa: E402
 
-from animamimic.merge import frame_video_loss, joint_gradients, loss_merge_costs, pick_batch, posed  # noqa: E402
+from animamimic.merge import (  # noqa: E402
+    focus_loss, frame_video_loss, joint_gradients, local_merge_costs, loss_merge_costs, pick_batch, posed,
+)
 from animamimic.rigctl import initial_live  # noqa: E402
 from animamimic.stage1 import Stage1Config, run_stage1  # noqa: E402
 
@@ -58,3 +60,27 @@ def test_growcut_from_all_cuts_the_skinless_joints():
     res = fit(seq, iters=300, merge_at=100, merge_by="growcut", grow_from="all", merge_refit=30, merge_eps=0.05,
               merge_batch=0.5, **FAST)
     assert res["frozen"].tolist() == [False, False, True, True], res["merge_rounds"]
+
+
+def test_local_costs_at_the_true_pose():
+    seq, r6d, t, rig, _, vt = make_strip()
+    none = torch.zeros(4, dtype=torch.bool)
+    costs = local_merge_costs(rig, seq.mesh.verts, r6d, t, none, [1, 2, 3], vt, 2)
+    assert costs[1] > 0.03 and costs[2] < 1e-6 and costs[3] < 1e-6, costs
+
+
+def test_focus_loss_is_a_mean_over_the_region():
+    m_t = torch.zeros(1, 8, 8)
+    m = m_t.clone()
+    m[0, 0, :2] = 1.0  # wrong on 2 pixels
+    focus = torch.zeros(1, 8, 8)
+    focus[0, 0, :4] = 1.0
+    assert torch.allclose(focus_loss(None, m, None, m_t, focus), torch.tensor([0.5]))
+    assert torch.allclose(focus_loss(None, m, None, m_t, torch.zeros(1, 8, 8)), torch.tensor([0.0]))
+
+
+def test_loss_merge_local_keeps_the_elbow():
+    seq, *_ = make_strip()
+    res = fit(seq, iters=400, merge_at=150, merge_by="loss", merge_cost="local", merge_refit=30, merge_batch=0.5,
+              **FAST)
+    assert res["frozen"].tolist() == [False, False, True, True]

@@ -24,8 +24,18 @@ variants:
   f20_g1: {shape.ref_frame: 20, <<: *one}
   f20_loop: {shape.ref_frame: 20, stage1@g1.merge_by: loss, stage1@g1.merge_at: 1500, stage1@g2.merge_by: loss,
              stage1@g2.merge_at: 1500, stage1@g3.merge_by: loss, stage1@g3.merge_at: 1500}
+  # focus: errgrow also writes an image mask of the regions it grew bones for, and the next Stage 1 adds the colour +
+  # mask error averaged inside it (w_focus), so a mouth's few hundred pixels pull on the new jaw as hard as the whole
+  # image does. loopf also cuts by the error where a joint acts (merge_cost local), not by the whole video loss.
+  f20_g1f: {shape.ref_frame: 20, errgrow.focus: 1, stage1@g1.w_focus: 1.0, <<: *one}
+  f20_loopf: {shape.ref_frame: 20, errgrow.focus: 1, errgrow@g2.focus: 1, errgrow@g3.focus: 1,
+              stage1@g1.w_focus: 1.0, stage1@g2.w_focus: 1.0, stage1@g3.w_focus: 1.0,
+              stage1@g1.merge_by: loss, stage1@g1.merge_at: 1500, stage1@g1.merge_cost: local,
+              stage1@g2.merge_by: loss, stage1@g2.merge_at: 1500, stage1@g2.merge_cost: local,
+              stage1@g3.merge_by: loss, stage1@g3.merge_at: 1500, stage1@g3.merge_cost: local}
 site:
   title: 狗：依影片誤差長骨頭（UniRig 沒有下巴）
   note: 先用 UniRig 的骨架 fit 影片，找出 fit 和影片差最多的區域（追蹤點、輪廓、顏色），在那裡長或切一根骨頭，UniRig 重新算 skin，再 fit 一次。
   labels: {f00_g1: 第 0 幀 mesh + 長骨頭, f20_base: 第 20 幀 mesh（UniRig）, f20_g1: 第 20 幀 mesh + 長骨頭（一輪）,
-          f20_loop: 第 20 幀 mesh + 長／砍骨頭（最多三輪）}
+          f20_loop: 第 20 幀 mesh + 長／砍骨頭（最多三輪）, f20_g1f: 長骨頭 + 誤差區域加權,
+          f20_loopf: 長／砍骨頭 + 誤差區域加權 + 依局部誤差砍}

@@ -125,6 +125,35 @@ def color_error(seq, verts_t, chunk=4):
     return out
 
 
+def focus_map(seq, verts_t, focus_v, dilate, chunk=4):
+    """(T, H, W) uint8: pixels where a face with a focus vertex is the visible one at the fit's pose, dilated by
+    `dilate` x image size pixels (so it also covers where the part should be, e.g. a closed mouth vs an open one)."""
+    from animamimic.render import PyTorch3DRenderer
+    import torch.nn.functional as F
+    dev = torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
+    r = PyTorch3DRenderer(seq.mesh, seq.camera, dev, faces_per_pixel=1)
+    faces = seq.mesh.faces
+    hot_face = torch.from_numpy(focus_v)[faces].any(1)
+    T = verts_t.shape[0]
+    size = seq.camera.image_size
+    rad = max(1, int(round(dilate * size)))
+    out = []
+    for s in range(0, T, chunk):
+        v = verts_t[s:s + chunk].to(dev)
+        meshes = r.base.extend(v.shape[0]).update_padded(v)
+        p2f = r.rasterizer(meshes).pix_to_face[..., 0].cpu()
+        for b in range(v.shape[0]):
+            f = p2f[b]
+            m = torch.zeros_like(f, dtype=torch.float32)
+            ok = f >= 0
+            m[ok] = hot_face[f[ok] - b * faces.shape[0]].float()
+            out.append(m)
+    m = torch.stack(out)[:, None]
+    if focus_v.any():
+        m = F.max_pool2d(m, 2 * rad + 1, stride=1, padding=rad)
+    return (m[:, 0] > 0).numpy().astype(np.uint8)
+
+
 def weld(verts, tol=1e-6):
     """Vertex -> id shared by vertices at the same position (a glb splits the surface along UV seams)."""
     q = np.round(np.asarray(verts) / tol).astype(np.int64)
@@ -195,6 +224,8 @@ def main():
                     "the video did not need them) before growing")
     ap.add_argument("--regrow_tol", type=float, default=0.03, help="do not grow a joint again within this distance "
                     "(fraction of the model size) of a grown joint that was pruned")
+    ap.add_argument("--focus", type=int, default=0, help="1: write grow/<tag>_focus.npz for Stage 1's w_focus term")
+    ap.add_argument("--focus_dilate", type=float, default=1 / 48, help="focus map dilation, fraction of the image size")
     ap.add_argument("--device", default="cuda")
     args = ap.parse_args()
 
@@ -255,7 +286,7 @@ def main():
     dead = [np.asarray(x["at"]) for h in history for x in h.get("pruned_joints", []) if x["name"].startswith("grow_")]
     tol = args.regrow_tol * scale
 
-    added, rows, skipped = [], [], []
+    added, rows, skipped, acted = [], [], [], []
     n0 = len(J)
     J, Tl, mats = list(J), list(Tl), list(mats)
     for r, idx in enumerate(regs):
@@ -329,6 +360,7 @@ def main():
         mats.append(m)
         names.append(f"grow_{args.tag}_{len(added)}")
         added.append(k)
+        acted.append(idx)
         rows.append({"region": r, "verts": int(len(idx)), "score_sum": float(w.sum()), "score_mean": float(w.mean()),
                      **{f"{k}_mean": float(err[k].numpy()[idx].mean()) for k in err},
                      "bone": names[b], "kind": kind, "new_joint": names[-1], "u_mid": u, "side": off, "on_axis": bool(on_axis)})
@@ -362,9 +394,24 @@ def main():
     if Path(args.dst).is_symlink():  # an earlier round's, linked into this step's folder read-only
         Path(args.dst).unlink()
     np.savez(args.dst, **d)
+    # where the next Stage 1 should look harder (its w_focus term): this round's grown regions and every earlier
+    # round's, as vertices and as a per-frame image mask at this fit's poses
+    focus_v = np.zeros(V, bool)
+    fmap = np.zeros((1, 1, 1), np.uint8)
+    if args.focus:
+        for idx in acted:
+            focus_v[idx] = True
+        for f in out_dir.glob("g*_focus.npz"):
+            if f.stem != f"{args.tag}_focus":
+                prev = np.load(f)["verts"]
+                if len(prev) == V:
+                    focus_v |= prev
+        fmap = focus_map(seq, verts_t, focus_v, args.focus_dilate)
+        np.savez_compressed(out_dir / f"{args.tag}_focus.npz", verts=focus_v, map=fmap)
     changed = bool(pruned or added)
     info = {"tag": args.tag, "signals": stats, "floors": floors, "k_mad": args.k_mad, "regions": rows,
-            "regions_found": len(regs), "skipped": skipped, "joints_before": n0, "joints_after": n,
+            "regions_found": len(regs), "skipped": skipped,
+            "focus_verts": int(focus_v.sum()), "focus_px_per_frame": float(fmap.reshape(len(fmap), -1).sum(1).mean()), "joints_before": n0, "joints_after": n,
             "pruned_joints": [{"name": names[j], "at": [float(x) for x in J[j]]} for j in sorted(pruned)],
             "changed": changed}
     if not changed:  # the next stage1 reuses this fit instead of fitting the same rig again (see steps.stage1)

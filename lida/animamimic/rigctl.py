@@ -19,7 +19,7 @@ To try a new rule: subclass RigController, register it in CONTROLLERS, and add i
 """
 import torch
 
-from .merge import frame_video_loss, greedy_merge, joint_gradients, loss_merge_costs, pick_batch, posed
+from .merge import frame_video_loss, greedy_merge, joint_gradients, local_merge_costs, loss_merge_costs, pick_batch, posed
 
 
 class Fit:
@@ -100,6 +100,13 @@ class LossMerge(RigController):
         super().__init__(cfg)
         self.active, self.next, self.snapshot = cfg.merge_at >= 0, cfg.merge_at, None
 
+    def tau(self):
+        if self.cfg.merge_cost == "local":
+            return self.cfg.merge_eps_local
+        if self.cfg.merge_cost != "global":
+            raise ValueError(f"merge_cost {self.cfg.merge_cost!r}: global or local")
+        return self.cfg.merge_eps * self.ref_loss
+
     def before_iter(self, it, fit):
         if not self.active or it != self.next:
             return
@@ -109,7 +116,7 @@ class LossMerge(RigController):
         if self.ref_loss is None:
             self.ref_loss = float(base.mean())
             fit.log(f"loss merge: reference video loss {self.ref_loss:.5f} per frame at iter {it}, "
-                    f"tau {cfg.merge_eps * self.ref_loss:.6f}")
+                    f"tau {self.tau():.6f} ({cfg.merge_cost} cost)")
         if self.snapshot is not None:
             self.rounds[-1]["loss_after_refit"] = float(base.mean())
             if float(base.mean()) > (1 + cfg.merge_eps_total) * self.ref_loss:
@@ -127,10 +134,14 @@ class LossMerge(RigController):
             if fit.live <= max(cfg.merge_to, 1) or not alive:
                 stop = "joint floor reached"
             else:
-                costs = loss_merge_costs(fit.rig, fit.rest, fit.r6d.detach(), fit.t.detach(), fit.frozen, alive,
-                                         fit.vt, base, cfg.merge_topk)
+                if cfg.merge_cost == "local":
+                    costs = local_merge_costs(fit.rig, fit.rest, fit.r6d.detach(), fit.t.detach(), fit.frozen, alive,
+                                              fit.vt, cfg.merge_topk)
+                else:
+                    costs = loss_merge_costs(fit.rig, fit.rest, fit.r6d.detach(), fit.t.detach(), fit.frozen, alive,
+                                             fit.vt, base, cfg.merge_topk)
                 room = fit.live - max(cfg.merge_to, 1)
-                batch = pick_batch(costs, fit.rig.parents, cfg.merge_eps * self.ref_loss,
+                batch = pick_batch(costs, fit.rig.parents, self.tau(),
                                    min(room, max(1, int(cfg.merge_batch * len(alive)))))
                 cheapest = min(costs.values())
                 if not batch:

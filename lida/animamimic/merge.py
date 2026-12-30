@@ -102,8 +102,19 @@ class VideoTerms:
     z_target: torch.Tensor  # (T, N) or None
     mask: torch.Tensor  # (T, H, W)
     rgb: torch.Tensor  # (T, H, W, 3)
-    w: dict  # weights of track, depth, mask, rgb
+    w: dict  # weights of track, depth, mask, rgb (and focus)
     depth_mode: str = "points"
+    focus: torch.Tensor = None  # (T, H, W) or None: the Stage 1 w_focus region
+
+
+def focus_loss(rgb, mask, rgb_t, mask_t, focus):
+    """Per frame: |mask error| + |colour error| (channel mean) averaged over the focus pixels. (B,) ; 0 where a frame
+    has no focus pixel."""
+    n = focus.flatten(1).sum(1).clamp_min(1.0)
+    err = (mask - mask_t).abs()
+    if rgb is not None:
+        err = err + (rgb - rgb_t).abs().mean(-1)
+    return (err * focus).flatten(1).sum(1) / n
 
 
 def frame_video_loss(verts, vt: VideoTerms, chunk=4, frames=None, grad=False):
@@ -130,6 +141,9 @@ def frame_video_loss(verts, vt: VideoTerms, chunk=4, frames=None, grad=False):
             part = vt.w["mask"] * (mask - mask_t[s:s + chunk]).abs().flatten(1).mean(1)
             if rgb is not None:
                 part = part + vt.w["rgb"] * (rgb - rgb_t[s:s + chunk]).abs().flatten(1).mean(1)
+            if vt.focus is not None and vt.w.get("focus", 0) > 0:
+                part = part + vt.w["focus"] * focus_loss(rgb, mask, rgb_t[s:s + chunk], mask_t[s:s + chunk],
+                                                         vt.focus[idx][s:s + chunk])
             parts.append(part)
         return total + torch.cat(parts)
 
@@ -146,6 +160,42 @@ def loss_merge_costs(rig: Rig, verts, r6d, t, frozen, candidates, vt: VideoTerms
         f = frozen.clone()
         f[j] = True
         costs[j] = float(topk_mean(frame_video_loss(posed(rig, verts, r6d, t, f), vt) - base, topk))
+    return costs
+
+
+def pixel_error(rgb, mask, rgb_t, mask_t):
+    err = (mask - mask_t).abs()
+    if rgb is not None:
+        err = err + (rgb - rgb_t).abs().mean(-1)
+    return err
+
+
+@torch.no_grad()
+def local_merge_costs(rig: Rig, verts, r6d, t, frozen, candidates, vt: VideoTerms, topk, changed=0.02, min_px=16,
+                      chunk=4):
+    """For every candidate joint: how much its freezing raises the per-pixel colour + mask error where it acts. Per
+    frame, the error rise summed over the pixels whose render changes (colour by > `changed`, or mask by > 0.25),
+    divided by their count (at least min_px, so a joint that moves a few pixels costs little); top-k frame mean."""
+    T = r6d.shape[0]
+    base_v = posed(rig, verts, r6d, t, frozen)
+    base = [vt.renderer(base_v[s:s + chunk]) for s in range(0, T, chunk)]
+    costs = {}
+    for j in candidates:
+        f = frozen.clone()
+        f[j] = True
+        v = posed(rig, verts, r6d, t, f)
+        per = []
+        for k, s in enumerate(range(0, T, chunk)):
+            rgb_b, mask_b = base[k]
+            rgb, mask = vt.renderer(v[s:s + chunk])
+            rgb_t, mask_t = vt.rgb[s:s + chunk], vt.mask[s:s + chunk]
+            rise = pixel_error(rgb, mask, rgb_t, mask_t) - pixel_error(rgb_b, mask_b, rgb_t, mask_t)
+            moved = (mask - mask_b).abs() > 0.25
+            if rgb is not None:
+                moved |= (rgb - rgb_b).abs().mean(-1) > changed
+            n = moved.flatten(1).sum(1).clamp_min(min_px)
+            per.append((rise * moved).flatten(1).sum(1) / n)
+        costs[j] = float(topk_mean(torch.cat(per), topk))
     return costs
 
 
