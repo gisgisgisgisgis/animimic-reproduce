@@ -10,6 +10,7 @@ from .legs import lateral_axis, leg_joints, out_of_plane_deg, project_to_hinge, 
 from .merge import VideoTerms, focus_loss
 from .rigctl import Fit, make_controller
 from .render import build_renderer
+from .skinlearn import LocalSkin, pick_joints
 from .rig import IDENTITY_6D, forward_kinematics, identity_pose, linear_blend_skinning
 from .sequence import Sequence
 
@@ -38,6 +39,13 @@ class Stage1Config:
     # 0-1; errgrow writes one around the parts it grew bones for). A mouth is a few hundred of the image's pixels, so
     # in the whole-image mean its error, and the pull on a new jaw bone, is lost.
     w_focus: float = 0.0
+    # Not in the paper (animamimic/skinlearn.py): learn the skin weights of these joints (grown: the ones errgrow
+    # added) near where they act, from the video, together with the pose. skin_radius: how far from the joint's
+    # UniRig skin (fraction of the mesh size); skin_lr: Adam step of the weight logits; w_skin_smooth: on mesh edges.
+    learn_skin: str = "none"
+    skin_radius: float = 0.03
+    skin_lr: float = 0.05
+    w_skin_smooth: float = 1.0
     # Not in the paper (advisor, 2026-11-26): start from a dense rig and merge joints during the fit. At iteration
     # merge_at (-1 = off) the joints whose merge moves the surface least are merged one at a time (animamimic/
     # merge.py) until merge_to joints are left or the next merge would move the surface by merge_tol or more
@@ -111,7 +119,18 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
         vt = VideoTerms(renderer, mesh.faces, cam, tr, z_target, seq.mask, seq.rgb,
                         {"track": cfg.w_track, "depth": cfg.w_depth, "mask": cfg.w_mask, "rgb": cfg.w_rgb,
                          "focus": cfg.w_focus}, cfg.depth_mode, focus if cfg.w_focus > 0 else None)
-    fit = Fit(rig, mesh.verts, r6d, t, frozen, identity, cfg, vt, lambda: torch.optim.Adam([r6d, t], lr=cfg.lr), log)
+    skin = None
+    learn = pick_joints(rig, cfg.learn_skin)
+    if learn:
+        skin = LocalSkin(rig, mesh.verts, mesh.faces, learn, cfg.skin_radius)
+        log(f"learn skin of {len(learn)} joints: " + ", ".join(f"{r['name']} ({r['verts']} verts)" for r in skin.report()))
+
+    def make_opt():
+        groups = [{"params": [r6d, t]}]
+        if skin is not None:
+            groups.append({"params": skin.params(), "lr": cfg.skin_lr})
+        return torch.optim.Adam(groups, lr=cfg.lr)
+    fit = Fit(rig, mesh.verts, r6d, t, frozen, identity, cfg, vt, make_opt, log)
     ctl.setup(fit)
     hinge_joints, hinge_axis = None, None
     if cfg.leg_hinge:
@@ -123,9 +142,12 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
     history = []
     it = 0
     while it < fit.end:
+        if skin is not None:
+            fit.rig = skin.rig(detach=True)  # the controllers measure costs with the current weights
         ctl.before_iter(it, fit)
-        A_r, A_t = forward_kinematics(rig, r6d, t)
-        verts = linear_blend_skinning(rig, mesh.verts, A_r, A_t)
+        rig_now = skin.rig() if skin is not None else rig
+        A_r, A_t = forward_kinematics(rig_now, r6d, t)
+        verts = linear_blend_skinning(rig_now, mesh.verts, A_r, A_t)
 
         xy, z = cam.project(point_positions(verts, mesh.faces, tr.face, tr.bary))
         terms = {
@@ -133,6 +155,8 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
             "smooth": smooth_loss(verts),
             "reg": pose_regularization(r6d - identity, t, cfg.rot_max, cfg.trans_max, non_root),
         }
+        if skin is not None:
+            terms["skin_smooth"] = skin.smooth_loss()
         if cfg.w_rigid > 0:
             length = (verts[:, edges[:, 0]] - verts[:, edges[:, 1]]).norm(dim=-1)
             terms["rigid"] = ((length - rest_len) / rest_len).pow(2).mean()
@@ -168,9 +192,12 @@ def run_stage1(seq: Sequence, cfg: Stage1Config, device, backend="auto", log_eve
         it += 1
 
     with torch.no_grad():
-        A_r, A_t = forward_kinematics(rig, r6d, t)
-        verts = linear_blend_skinning(rig, mesh.verts, A_r, A_t)
+        rig_now = skin.rig(detach=True) if skin is not None else rig
+        A_r, A_t = forward_kinematics(rig_now, r6d, t)
+        verts = linear_blend_skinning(rig_now, mesh.verts, A_r, A_t)
     return {
+        "skin": None if skin is None else {"idx": rig_now.skin_idx.cpu(), "w": rig_now.skin_w.cpu(),
+                                           "report": skin.report()},
         "r6d": r6d.detach(), "t": t.detach(), "A_r": A_r, "A_t": A_t,
         "verts": verts, "history": history, "config": asdict(cfg),
         "frozen": fit.frozen.cpu(), **ctl.report(), "iters_run": it,

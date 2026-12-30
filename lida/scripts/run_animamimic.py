@@ -75,6 +75,11 @@ def main():
     ap.add_argument("--w_focus", type=float, default=Stage1Config.w_focus, help="weight of the focus-region term")
     ap.add_argument("--focus", default=None, help="focus npz (map: (T, H, W)); default with --w_focus > 0: the last "
                     "errgrow round's <seq>/grow/g<n>_focus.npz")
+    ap.add_argument("--learn_skin", default=Stage1Config.learn_skin, choices=["none", "grown"],
+                    help="learn the skin weights of these joints near where they act (animamimic/skinlearn.py)")
+    ap.add_argument("--skin_radius", type=float, default=Stage1Config.skin_radius)
+    ap.add_argument("--skin_lr", type=float, default=Stage1Config.skin_lr)
+    ap.add_argument("--w_skin_smooth", type=float, default=Stage1Config.w_skin_smooth)
     ap.add_argument("--merge_cost", default=Stage1Config.merge_cost, choices=["global", "local"])
     ap.add_argument("--merge_eps_local", type=float, default=Stage1Config.merge_eps_local,
                     help="merge_cost local: cut a joint when its freezing raises the error where it acts by less")
@@ -114,16 +119,20 @@ def main():
                             grow_from=args.grow_from, grow_batch=args.grow_batch, grow_tau=args.grow_tau,
                             grow_rounds=args.grow_rounds, grow_patience=args.grow_patience,
                             leg_hinge=args.leg_hinge, leg_belly=args.leg_belly, w_focus=args.w_focus,
-                            merge_cost=args.merge_cost, merge_eps_local=args.merge_eps_local)
+                            merge_cost=args.merge_cost, merge_eps_local=args.merge_eps_local,
+                            learn_skin=args.learn_skin, skin_radius=args.skin_radius, skin_lr=args.skin_lr,
+                            w_skin_smooth=args.w_skin_smooth)
         focus = load_focus(args, seq, device) if args.w_focus > 0 else None
         res1 = run_stage1(seq, cfg1, device, args.backend, focus=focus)
         np.savez(out / "stage1.npz", r6d=res1["r6d"].cpu().numpy(), t=res1["t"].cpu().numpy(), verts=res1["verts"].cpu().numpy(),
-                 frozen=res1["frozen"].numpy())
+                 frozen=res1["frozen"].numpy(),
+                 **({} if res1["skin"] is None else {"skin_idx": res1["skin"]["idx"].numpy(),
+                                                     "skin_w": res1["skin"]["w"].numpy().astype(np.float32)}))
         json.dump({"history": res1["history"], "config": res1["config"], "skin_smooth": args.skin_smooth,
                    "joints_left": int((~res1["frozen"]).sum()), "merge_order": res1["merge_order"],
                    "merge_drift": res1["merge_drift"],
                    "merge_rounds": res1["merge_rounds"], "merge_ref_loss": res1["merge_ref_loss"],
-                   "iters_run": res1["iters_run"], "hinge_joints": res1["hinge_joints"],
+                   "iters_run": res1["iters_run"], "learned_skin": None if res1["skin"] is None else res1["skin"]["report"], "hinge_joints": res1["hinge_joints"],
                    "hinge_axis": res1["hinge_axis"], "hinge_max_out_of_plane_deg": res1["hinge_max_out_of_plane_deg"]},
                   open(out / "stage1.json", "w"), indent=2)
         save_preview(seq, res1["verts"], device, args.backend, out / "stage1_vs_video.mp4", args.sigma)

@@ -84,3 +84,22 @@ def test_loss_merge_local_keeps_the_elbow():
     res = fit(seq, iters=400, merge_at=150, merge_by="loss", merge_cost="local", merge_refit=30, merge_batch=0.5,
               **FAST)
     assert res["frozen"].tolist() == [False, False, True, True]
+
+
+def test_learned_skin_drops_the_wrongly_skinned_vertices():
+    """Joint 1 (named as a grown joint) is also given 80% of the vertices just left of it, which do not bend in the
+    video. Learning its skin from the video takes them back and keeps the ones right of it."""
+    seq, *_ = make_strip(["bone_0", "grow_g1_0", "bone_2", "bone_3"])
+    x = seq.mesh.verts[:, 0]
+    wrong = (x < 0) & (x > -0.2)
+    rig = seq.rig
+    idx = torch.cat([rig.skin_idx, torch.ones_like(rig.skin_idx)], 1)
+    w = torch.cat([rig.skin_w, torch.zeros_like(rig.skin_w)], 1)
+    w[wrong] = torch.tensor([0.2, 0.8])
+    from animamimic.rig import Rig
+    seq.rig = Rig(rig.joints, rig.parents, idx, w, rig.names)
+    res = fit(seq, iters=400, learn_skin="grown", skin_radius=0.3, skin_lr=0.1, **FAST)
+    s = res["skin"]["w"][:, -2]  # the learned joint's column
+    far = wrong & (x < -0.06)  # the vertices next to the elbow may stay blended
+    assert s[far].max() < 0.3 and s[wrong].mean() < 0.25, s[wrong]
+    assert s[x > 0.05].min() > 0.6, s[x > 0.05]
