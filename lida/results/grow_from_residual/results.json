@@ -1,0 +1,382 @@
+{
+ "test_video": {
+  "lower_jaw_px_original_rig": 11.134,
+  "lower_jaw_px_random_joint_mean_of_3": 10.769,
+  "lower_jaw_px_one_grown_joint": 0.158,
+  "lower_jaw_px_hand_made_jaw": 0.19,
+  "lower_jaw_px_when_the_loop_stops": 0.168,
+  "joints_when_the_loop_stops": 47,
+  "grown_jaw_to_hand_made_hinge_percent_of_body": 3.323,
+  "grown_jaw_covers_lower_jaw": 0.899,
+  "grown_jaw_covers_upper_muzzle": 0.012,
+  "colour_difference_near_mouth_original_one_end": [
+   15.287,
+   4.463,
+   3.325
+  ],
+  "steps": [
+   {
+    "step": "original UniRig",
+    "joints": 45,
+    "mean": 1.01,
+    "lower": 10.971,
+    "upper": 1.244,
+    "rest": 0.469,
+    "points_over": 161,
+    "err3d": 0.971,
+    "err3d_lower": 3.944,
+    "err3d_upper": 0.74
+   },
+   {
+    "step": "+ joint 1",
+    "joints": 46,
+    "mean": 0.389,
+    "lower": 0.158,
+    "upper": 1.954,
+    "rest": 0.307,
+    "points_over": 30,
+    "patch": 155,
+    "patch_before": 12.932,
+    "patch_after": 0.925,
+    "parent": "bone_7",
+    "pivot": [
+     -0.165,
+     0.245,
+     0.281
+    ],
+    "max_turn": 35.315,
+    "skin": 1974,
+    "covers_lower": 0.899,
+    "covers_upper": 0.012,
+    "err3d": 0.733,
+    "err3d_lower": 0.752,
+    "err3d_upper": 0.922
+   },
+   {
+    "step": "+ joint 2",
+    "joints": 47,
+    "mean": 0.291,
+    "lower": 0.168,
+    "upper": 0.398,
+    "rest": 0.291,
+    "points_over": 3,
+    "patch": 19,
+    "patch_before": 4.308,
+    "patch_after": 0.626,
+    "parent": "bone_7",
+    "pivot": [
+     -0.136,
+     0.288,
+     0.255
+    ],
+    "max_turn": 16.667,
+    "skin": 1102,
+    "covers_lower": 0.0,
+    "covers_upper": 0.708,
+    "err3d": 0.729,
+    "err3d_lower": 0.79,
+    "err3d_upper": 0.724
+   }
+  ]
+ },
+ "ltx_first": {
+  "lower_jaw_px_original_rig": 13.091,
+  "lower_jaw_px_random_joint_mean_of_3": 12.867,
+  "lower_jaw_px_one_grown_joint": 2.115,
+  "lower_jaw_px_hand_made_jaw": 2.82,
+  "lower_jaw_px_when_the_loop_stops": 1.42,
+  "joints_when_the_loop_stops": 47,
+  "grown_jaw_to_hand_made_hinge_percent_of_body": 5.426,
+  "grown_jaw_covers_lower_jaw": 0.871,
+  "grown_jaw_covers_upper_muzzle": 0.002,
+  "colour_difference_near_mouth_original_one_end": [
+   18.22,
+   13.096,
+   12.435
+  ],
+  "steps": [
+   {
+    "step": "original UniRig",
+    "joints": 45,
+    "mean": 1.465,
+    "lower": 13.087,
+    "upper": 2.123,
+    "rest": 0.73,
+    "points_over": 397
+   },
+   {
+    "step": "+ joint 1",
+    "joints": 46,
+    "mean": 0.677,
+    "lower": 2.115,
+    "upper": 0.976,
+    "rest": 0.574,
+    "points_over": 90,
+    "patch": 281,
+    "patch_before": 22.157,
+    "patch_after": 3.358,
+    "parent": "bone_7",
+    "pivot": [
+     -0.126,
+     0.221,
+     0.315
+    ],
+    "max_turn": 56.796,
+    "skin": 1992,
+    "covers_lower": 0.871,
+    "covers_upper": 0.002
+   },
+   {
+    "step": "+ joint 2",
+    "joints": 47,
+    "mean": 0.634,
+    "lower": 1.42,
+    "upper": 0.972,
+    "rest": 0.568,
+    "points_over": 46,
+    "patch": 58,
+    "patch_before": 6.832,
+    "patch_after": 2.86,
+    "parent": "res1",
+    "pivot": [
+     -0.218,
+     0.118,
+     0.376
+    ],
+    "max_turn": 80.157,
+    "skin": 478,
+    "covers_lower": 0.341,
+    "covers_upper": 0.0
+   }
+  ]
+ },
+ "ltx_aligned": {
+  "lower_jaw_px_original_rig": 12.846,
+  "lower_jaw_px_random_joint_mean_of_3": 12.46,
+  "lower_jaw_px_one_grown_joint": 1.075,
+  "lower_jaw_px_hand_made_jaw": 1.2,
+  "lower_jaw_px_when_the_loop_stops": 1.28,
+  "joints_when_the_loop_stops": 48,
+  "grown_jaw_to_hand_made_hinge_percent_of_body": 5.887,
+  "grown_jaw_covers_lower_jaw": 0.894,
+  "grown_jaw_covers_upper_muzzle": 0.047,
+  "colour_difference_near_mouth_original_one_end": [
+   19.033,
+   10.619,
+   8.977
+  ],
+  "steps": [
+   {
+    "step": "original UniRig",
+    "joints": 45,
+    "mean": 1.394,
+    "lower": 12.861,
+    "upper": 2.045,
+    "rest": 0.664,
+    "points_over": 394
+   },
+   {
+    "step": "+ joint 1",
+    "joints": 46,
+    "mean": 0.676,
+    "lower": 1.075,
+    "upper": 2.887,
+    "rest": 0.528,
+    "points_over": 174,
+    "patch": 295,
+    "patch_before": 16.844,
+    "patch_after": 1.497,
+    "parent": "bone_7",
+    "pivot": [
+     -0.166,
+     0.259,
+     0.308
+    ],
+    "max_turn": 39.888,
+    "skin": 2009,
+    "covers_lower": 0.894,
+    "covers_upper": 0.047
+   },
+   {
+    "step": "+ joint 2",
+    "joints": 47,
+    "mean": 0.515,
+    "lower": 1.281,
+    "upper": 0.554,
+    "rest": 0.467,
+    "points_over": 58,
+    "patch": 109,
+    "patch_before": 5.795,
+    "patch_after": 0.632,
+    "parent": "bone_7",
+    "pivot": [
+     0.001,
+     0.294,
+     0.291
+    ],
+    "max_turn": 12.25,
+    "skin": 1928,
+    "covers_lower": 0.045,
+    "covers_upper": 0.913
+   },
+   {
+    "step": "+ joint 3",
+    "joints": 48,
+    "mean": 0.47,
+    "lower": 1.28,
+    "upper": 0.555,
+    "rest": 0.416,
+    "points_over": 39,
+    "patch": 43,
+    "patch_before": 10.264,
+    "patch_after": 4.235,
+    "parent": "bone_32",
+    "pivot": [
+     0.321,
+     0.098,
+     -0.29
+    ],
+    "max_turn": 20.898,
+    "skin": 692,
+    "covers_lower": 0.0,
+    "covers_upper": 0.0
+   }
+  ]
+ },
+ "trackers_px_from_truth_all_lower_upper_tail": {
+  "test AllTracker": {
+   "px": [
+    0.57,
+    1.08,
+    0.81,
+    4.32
+   ],
+   "grew": [
+    [
+     "jaw",
+     "in"
+    ],
+    [
+     "upper muzzle",
+     "in"
+    ]
+   ]
+  },
+  "test CoTracker3": {
+   "px": [
+    0.64,
+    1.86,
+    1.16,
+    4.12
+   ],
+   "grew": [
+    [
+     "jaw",
+     "in"
+    ],
+    [
+     "upper muzzle",
+     "in"
+    ]
+   ]
+  },
+  "test VimoTracker": {
+   "px": [
+    0.61,
+    1.75,
+    0.88,
+    7.18
+   ],
+   "grew": [
+    [
+     "jaw",
+     "in"
+    ],
+    [
+     "other",
+     "in"
+    ],
+    [
+     "upper muzzle",
+     "in"
+    ]
+   ]
+  },
+  "LTX AllTracker": {
+   "px": [
+    0.82,
+    2.11,
+    0.95,
+    8.67
+   ],
+   "grew": [
+    [
+     "jaw",
+     "in"
+    ],
+    [
+     "upper muzzle",
+     "in"
+    ],
+    [
+     "other",
+     "in"
+    ]
+   ]
+  },
+  "LTX CoTracker3": {
+   "px": [
+    0.88,
+    2.37,
+    1.37,
+    3.71
+   ],
+   "grew": [
+    [
+     "jaw",
+     "in"
+    ],
+    [
+     "upper muzzle",
+     "in"
+    ]
+   ]
+  },
+  "LTX VimoTracker": {
+   "px": [
+    0.78,
+    2.16,
+    1.2,
+    8.41
+   ],
+   "grew": [
+    [
+     "jaw",
+     "in"
+    ],
+    [
+     "upper muzzle",
+     "in"
+    ],
+    [
+     "other",
+     "in"
+    ]
+   ]
+  }
+ },
+ "tail_points_px_from_truth_frames_12_26": {
+  "track": {
+   "12": 13.809,
+   "26": 14.912
+  },
+  "old": {
+   "12": 2.43,
+   "26": 2.434
+  },
+  "new": {
+   "12": 5.661,
+   "26": 7.615
+  }
+ }
+}

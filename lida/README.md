@@ -35,6 +35,8 @@
 | [docs/TECHNICAL_NOTES.md](docs/TECHNICAL_NOTES.md) | 英文技術筆記：每個腳本和參數的細節 |
 | [results/real_camel/](results/real_camel/) | 真實影片（駱駝）的結果影片和圖片：和 ActionMesh 並排、分數表、rig 密度、腳交叉分析 |
 | [results/davis/](results/davis/) | 真實影片：DAVIS 2017 的牛、熊、犀牛，原本流程（Hunyuan3D-2 + UniRig）的結果影片、分數和資料怎麼來 |
+| [grow_from_residual/](grow_from_residual/) | 用影片的誤差長出 UniRig 缺少的關節（狗的下顎）：做法、怎麼跑、限制 |
+| [results/grow_from_residual/](results/grow_from_residual/) | 同上的結果：三段影片並排、每一輪長出什麼、對照、假的尾巴關節、三種追蹤程式 |
 | `docs/3d_basics_tutorial.html` | 互動教材：mesh、UV、骨架、LBS、ARAP、可微分渲染（下載後用瀏覽器開） |
 
 ## 腳本一覽
@@ -79,6 +81,9 @@
 | `scripts/real/prep_davis_mac_gpu.sh`、`prep_davis_mac_cpu.sh` | 🍎 | 同上，拆成 GPU 和 CPU 兩部分，可以和 GPU 伺服器分工（要設 `ANIMAMIMIC_HOST`、`ANIMAMIMIC_REMOTE_ROOT`） |
 | `scripts/mac_polite_run.py` | 🍎 | 和別的實驗共用一台 Mac 時用：別的實驗在跑或在量速度時，暫停我們的指令 |
 | `scripts/real/finish_blender_rig.sh [名稱[:序列] ...]` | 🍎 | Stage 1／Stage 2（`STAGE=stage2`）在伺服器跑完後：下載、ARAP、評分、腿部指標；`PAPER=` 指定比較影片 |
+| `grow_from_residual/loop.py`、`compare.py`、`colour_check.py` | 🍎 🐧 | 用影片的誤差長出缺少的關節；和隨機位置、手工關節對照；用顏色核對（只用 CPU，見第 12 節） |
+| `tests/make_mouth_gt.py` | 🍎 🐧 | 用手工骨架寫好動作、算繪成測試影片，每個點真正的位置都知道 |
+| `scripts/prep_05c_cotracker.py`、`prep_05e_vimo.py` | 🍎 🐧 / 🐧 | 改用 CoTracker3、VimoTracker 追蹤，輸出格式和 `prep_05_alltracker.py` 相同（要自己先下載程式和權重，權重都是 CC BY-NC 4.0） |
 
 `.sh` 腳本中開頭是 `#!/bin/zsh` 的（`run_paper_video.sh`、`finish_paper_video.sh`、`run_hf_asset.sh`、`remote/drive_mac_prep.sh`、`remote/fetch_paper_result.sh`）是給 Mac 用的；在 Linux 上要先裝 zsh。
 
@@ -482,6 +487,19 @@ zsh scripts/run_hf_asset.sh data/hf_cow data/hf_cow/candidates/graze.mp4 graze
 - 這份 README 其他表格的拉扯是舊算法，Hunyuan3D-2 和 TRELLIS.2 的 mesh 大約偏高 0.3 個百分點。
 - 排名可能會變。例如 DAVIS 牛，舊算法 UniRig 11.6%、新算法 11.3%。
 - Stage 1 自己的剛性項（`animamimic/stage1.py`）也有同樣的寫法，但為了讓已跑的結果能互相比較，沒有改。
+
+**用影片的誤差長出缺少的關節（2026-12-31）**（[grow_from_residual/](grow_from_residual/)，結果在 [results/grow_from_residual/](results/grow_from_residual/)）：張嘴的狗，UniRig 給 45 個關節，沒有下顎。程式找出一直對不上影片的那塊皮膚，算它繞哪條軸轉，在軸上長一個新關節，再重新擬合。
+
+| 下顎的誤差（px，512×512）↓ | UniRig 原本 | 放在隨機位置 | 從誤差長出 | 手工的下顎 |
+| --- | --- | --- | --- | --- |
+| 測試影片（自己寫動作、算繪） | 11.1 | 10.8 | 0.2 | 0.2 |
+| LTX 影片，第一版 | 13.1 | 12.9 | 2.1 | 2.8 |
+| LTX 影片，動作對齊測試影片 | 12.8 | 12.5 | 1.1 | 1.2 |
+
+- 長出的下顎關節離手工的轉軸 3–6% 身長。
+- **追蹤點錯的時候會長出假的關節**：對齊動作的 LTX 多長了一個尾巴關節，因為 AllTracker 的尾巴點偏了 14 px。
+- **還不能說這隻狗一定缺關節**：把那塊皮膚交給一個閒置的舊關節，也修得差不多（1.1 px，長新關節 0.6 px）。
+- 只試過一隻狗、一副骨架。
 
 ## 授權與致謝
 
