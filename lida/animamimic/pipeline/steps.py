@@ -12,6 +12,8 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from animamimic.refframe import ref_frame
+
 STEPS = {}
 
 
@@ -272,16 +274,18 @@ def frames(ctx):
 
 @step("tracks", gpu_mib=12000, replaces=("tracks.npz",))
 def tracks(ctx):
-    """2D point tracks from the reference frame (frame 0 or shape.ref_frame). method: alltracker | cowtracker
-    (cowtracker: frame 0 only)."""
-    method = ctx.s.get("method", "alltracker")
-    if method == "cowtracker" and (ctx.dir / "ref_frame.json").exists() and \
-            json.load(open(ctx.dir / "ref_frame.json"))["frame"]:
-        raise SystemExit("tracks.method cowtracker tracks from frame 0 only; shape.ref_frame needs alltracker")
+    """2D point tracks from the reference frame (frame 0 or shape.ref_frame). method: cowtracker | alltracker.
+    CoWTracker runs in the machine's `cowtracker` python (it needs timm) and, from a later reference frame, tracks
+    forward from it and time-reversed backward; AllTracker reads ref_frame.json itself."""
+    method = ctx.s.get("method", "cowtracker")
     if method not in ("alltracker", "cowtracker"):
-        raise SystemExit(f"tracks.method {method!r}: alltracker or cowtracker")
-    return [[ctx.py(), f"scripts/prep_05_{method}.py", "--seq", str(ctx.dir), "--repo", ctx.repo(method),
-             *(["--device", "cuda"] if method == "alltracker" else []), *ctx.args(ctx.s, skip=("method",))]]
+        raise SystemExit(f"tracks.method {method!r}: cowtracker or alltracker")
+    if method == "alltracker":
+        return [[ctx.py(), "scripts/prep_05_alltracker.py", "--seq", str(ctx.dir), "--repo", ctx.repo(method),
+                 "--device", "cuda", *ctx.args(ctx.s, skip=("method",))]]
+    ref = ref_frame(ctx.dir)
+    return [[ctx.py("cowtracker"), "scripts/prep_05_cowtracker.py", "--seq", str(ctx.dir), "--repo", ctx.repo(method),
+             *(["--ref", str(ref)] if ref else []), *ctx.args(ctx.s, skip=("method",))]]
 
 
 @step("depth", gpu_mib=12000, replaces=("depth.npz",))

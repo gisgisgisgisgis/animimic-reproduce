@@ -1,4 +1,5 @@
-"""Track foreground pixels from frame 0 with CoWTracker, as a drop-in for prep_05_alltracker.py.
+"""Track foreground pixels from the reference frame (--ref, default 0) with CoWTracker, as a drop-in for
+prep_05_alltracker.py. The pipeline's default tracker (configs/base.yaml).
 
 Same query points as prep_05_alltracker.py (num_points pixels drawn with the same seed from the frame-0 mask) and the
 same output, <seq>/tracks.npz with xy (T, N, 2) in pixels with centers at +0.5 and visible (T, N). The model call

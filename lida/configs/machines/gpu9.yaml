@@ -7,10 +7,12 @@ python:
   unirig: ~/animimic-davis/venv-rig/bin/python
   vbench: ~/animimic-davis/venv-vbench/bin/python   # novel-view metrics (VBench pins transformers 4.33)
   vlm: ~/animimic-davis/venv-vlm/bin/python         # novel-view metrics (DINOv2, Qwen3-VL)
+  cowtracker: ~/animimic-davis/venv-rig/bin/python  # tracks.method cowtracker (needs timm; venv-shape has none)
 repos:
   hunyuan3d: ~/animimic-davis/Hunyuan3D-2
   unirig: ~/animimic-davis/UniRig-src
   alltracker: ~/animimic-reproduce/third_party/alltracker
+  cowtracker: ~/animimic-lida/camel-multi-anchor/cowtracker  # clone of facebookresearch/cowtracker
   vggt: ~/animimic-reproduce/third_party/vggt
 models:
   hunyuan3d: tencent/Hunyuan3D-2  # from HF_HOME (~/animimic-lida/hf), as the DAVIS scripts did

@@ -10,7 +10,7 @@ davis_clip: {num_frames: 32, stride: 2}
 shape: {method: hunyuan, subfolder: hunyuan3d-dit-v2-0, octree_resolution: 512, faces: 60000}
 fit: {fit_fov: true}
 frames: {masks: rgba}
-tracks: {method: alltracker}
+tracks: {method: cowtracker}   # cowtracker | alltracker
 tet: {}
 densify: {mode: none}          # none | split | uniform; uniform also takes metric: euclid | geodesic | inbody
 bake: {}

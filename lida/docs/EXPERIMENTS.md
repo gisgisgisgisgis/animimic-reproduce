@@ -55,7 +55,7 @@ sweep: {stage1.seed: [0, 1, 2]}     # 每個變體都跑三個 seed
 | `fit` | 相機擬合、參考遮罩 | `fit_fov` |
 | `unirig` | UniRig 骨架＋蒙皮 | |
 | `frames` | 參考視角、影片幀、遮罩 | `masks: rgba \| sam2`、`num_frames` |
-| `tracks` | 追蹤點 | `method: alltracker \| cowtracker` |
+| `tracks` | 追蹤點 | `method: cowtracker \| alltracker`（預設 cowtracker） |
 | `depth` | VGGT 深度 | |
 | `tet` | 四面體 | `edge_length_fac` |
 | `densify` | 長 rig：加關節，UniRig 重算蒙皮 | `mode: none \| split \| uniform`、`metric: euclid \| geodesic \| inbody`、`spacing`、`attach` |
